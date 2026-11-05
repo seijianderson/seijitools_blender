@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "universal_import"
+version = "0.2.0"
+name = "Universal Import"
+tagline = "One File > Import entry with a format filter inside the file browser"
+maintainer = "Your Name <you@example.com>"
+type = "add-on"
+
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]

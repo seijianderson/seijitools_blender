@@ -1,0 +1,18 @@
+# Blender backups
+*.blend1
+*.blend2
+*.blend@
+
+# Python
+__pycache__/
+*.pyc
+
+# Build output (release zips are attached to GitHub Releases, not committed)
+dist/
+*.zip
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
