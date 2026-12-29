@@ -1,0 +1,11 @@
+schema_version = "1.0.0"
+
+id = "seiji_tools"
+version = "1.6.0"
+name = "Seiji Tools"
+tagline = "Import, isolate, outliner, cursor, mesh and render tools"
+maintainer = "Seiji"
+type = "add-on"
+tags = ["3D View", "Import-Export", "Render"]
+blender_version_min = "5.3.0"
+license = ["SPDX:GPL-3.0-or-later"]
