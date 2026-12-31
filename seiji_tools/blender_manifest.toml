@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "seiji_tools"
-version = "1.6.0"
+version = "1.9.0"
 name = "Seiji Tools"
-tagline = "Import, isolate, outliner, cursor, mesh and render tools"
+tagline = "Import, isolate, cursor, mesh, render, camera and graph tools"
 maintainer = "Seiji"
 type = "add-on"
 tags = ["3D View", "Import-Export", "Render"]

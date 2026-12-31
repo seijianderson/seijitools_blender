@@ -467,7 +467,7 @@ class VIEW3D_PT_seiji_render(bpy.types.Panel):
             sub = notes.column()
             sub.active = False
             sub.label(text=f"{base_name(scene)}_###")
-        if r.use_border:
+        if r.use_border and not common.region_is_full_frame(r):
             notes.label(text="Only the render region will render", icon='INFO')
 
         row = layout.row(align=True)

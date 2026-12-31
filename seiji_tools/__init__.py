@@ -36,6 +36,8 @@ TOOLS = (
      "Outliner follows the active object, plus a Selected Only toggle in its header"),
     ("cursor_scale", "Cursor Scale",
      "Ctrl+Alt+S scales the selection from the 3D cursor"),
+    ("cursor_rotate", "Cursor Rotate",
+     "Shift+Alt+R rotates the selection around the 3D cursor; X, Y and Z use the cursor's axes"),
     ("cursor_aim", "Cursor Aim",
      "Shift+Right Click puts the 3D cursor on the surface; drag to aim its Y axis"),
     ("slide_to_vertex", "Slide to Vertex",
@@ -43,7 +45,11 @@ TOOLS = (
     ("render_panel", "Render Panel",
      "Sidebar (N) > Render, or Ctrl+Shift+F12: every render setting in one panel, with auto-named saves"),
     ("camera_list", "Camera List",
-     "Shift+Alt+C, or sidebar (N) > Cameras: every camera in one list to select, look through or render"),
+     "Shift+Alt+C, or sidebar (N) > Cameras: every camera in one list to select, look through or render, with lens distortion"),
+    ("graph_easing", "Graph Easing",
+     "Graph Editor sidebar (N) > Easing, or Alt+E: easing strength of Bezier keyframes, per side"),
+    ("graph_track_select", "Graph Track Select",
+     "Clicking a track in the Graph Editor's list also selects its keyframes"),
 )
 
 _modules = {}    # tool id -> imported module

@@ -1,6 +1,6 @@
 # Seiji Tools for Blender
 
-Eight small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering and managing cameras.
+Eleven small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering, cameras with lens distortion, and animation curves.
 
 Each tool can be switched off on its own, and every shortcut can be changed, in **Edit > Preferences > Add-ons > Seiji Tools**.
 
@@ -13,10 +13,13 @@ Each tool can be switched off on its own, and every shortcut can be changed, in 
 | | `Shift+Alt+I` | Leave every isolation level at once |
 | [Outliner Focus](#outliner-focus) | `Shift+F` (mouse over the Outliner) | Show only selected objects; the Outliner also follows the active object |
 | [Cursor Scale](#cursor-scale) | `Ctrl+Alt+S` | Scale the selection from the 3D cursor |
+| [Cursor Rotate](#cursor-rotate) | `Shift+Alt+R` | Rotate the selection around the 3D cursor, on the cursor's own axes |
 | [Cursor Aim](#cursor-aim) | `Shift+Right Click`, drag to aim | Place the 3D cursor on a surface and aim its Y axis |
 | [Slide to Vertex](#slide-to-vertex) | `Shift+Alt+V` (mesh Edit Mode) | Slide one selected vertex straight toward another |
 | [Render Panel](#render-panel) | `Ctrl+Shift+F12`, or sidebar (`N`) > **Render** | Render settings, quality presets and auto-named saves in one panel |
-| [Camera List](#camera-list) | `Shift+Alt+C`, or sidebar (`N`) > **Cameras** | Every camera in one list to select, look through or set for rendering |
+| [Camera List](#camera-list) | `Shift+Alt+C`, or sidebar (`N`) > **Cameras** | Every camera in one list to select, look through or set for rendering, with [lens distortion](#lens-distortion) per camera |
+| [Graph Easing](#graph-easing) | `Alt+E` (Graph Editor), or its sidebar (`N`) > **Easing** | Set how strongly keyframes ease, as a percentage, per side |
+| [Graph Track Select](#graph-track-select) | click a track in the Graph Editor | Also selects that track's keyframes |
 
 Two shortcuts replace Blender defaults over the 3D viewport:
 
@@ -58,6 +61,10 @@ When the active object changes, the Outliner opens the collections around it and
 
 Scales from the 3D cursor in Object Mode and mesh Edit Mode without changing your pivot point setting. It is Blender's normal scale from there: `X`/`Y`/`Z` to constrain, type a number, `Esc` to cancel.
 
+### Cursor Rotate
+
+Rotates around the 3D cursor in Object Mode and mesh Edit Mode, whatever your pivot point is set to. `X`, `Y` and `Z` use the cursor's own axes; press the same key again for the global axis. Pairs well with [Cursor Aim](#cursor-aim).
+
 ### Cursor Aim
 
 `Shift+Right Click` puts the cursor on the surface with Z along the normal. Keep holding and drag to aim Y along the surface, then release. Hold `Ctrl` for 15° steps, or press `Esc` to put the cursor back.
@@ -85,6 +92,33 @@ Mirror modifier clipping is respected.
 ### Camera List
 
 Click a name to select the camera, double-click to rename it. The first button looks through the camera without changing which one renders; the second makes it the render camera. Cameras are sorted by name, and hidden ones are greyed out.
+
+- **Camera from View** makes a new camera framed like the viewport, or copies the camera you are looking through.
+- **Lock Camera to View** makes navigating the viewport move the camera.
+- **Limit Render to Frame** makes Rendered view skip everything outside the camera frame. Final renders are not affected.
+
+#### Lens Distortion
+
+A fold-out section in the Cameras panel. **Add to** *camera* sets up the compositor for you, and every camera keeps its own settings.
+
+- Presets, plus **Distortion** and **Color Fringing** sliders that can be keyframed. **Fill Frame** zooms in slightly so a bulge leaves no black corners.
+- Renders follow whichever camera is rendering, and look the same on computers without Seiji Tools.
+- **Show in Viewport** works in Solid and Wireframe view too, where Blender's compositor does not run.
+
+While it shows in Solid or Wireframe view, gizmos and on-screen text are hidden inside the camera frame, and clicks land where objects really are rather than where they appear. Material Preview and Rendered view use the render camera's lens, even when you look through another camera.
+
+### Graph Easing
+
+`100 %` is Blender's default handle length, `0 %` is no easing, and up to `300 %` reaches the next key.
+
+- Sliders and buttons for both handles, or only the one before or after the key.
+- **Handle Angle** decides what changing the easing does to the angle: **Keep** leaves it alone, **Flat** makes the handles horizontal. **Flatten Now** flattens without changing the percentage.
+- `Alt+E` and drag to set it at the mouse: `A` before, `D` after, `S` both, `F` flatten, `Shift` fine, `Ctrl` for 10 % steps, or type a number.
+- **Reset to Automatic** returns to Blender's automatic handles.
+
+### Graph Track Select
+
+Clicking a track in the Graph Editor's list also selects its keyframes, so `Numpad .` frames them and any key tool works right away. A group header selects the keys of every track in it.
 
 ## Building from source
 

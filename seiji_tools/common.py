@@ -23,6 +23,22 @@ def tool_pref(context, tool, name, default=None):
     return getattr(prefs, f"{tool}_{name}", default)
 
 
+def viewed_camera(context):
+    """The camera this viewport is looking through, or None."""
+    space = context.space_data
+    if space is None or space.type != 'VIEW_3D' or space.region_3d is None:
+        return None
+    if space.region_3d.view_perspective != 'CAMERA':
+        return None
+    return space.camera if space.use_local_camera else context.scene.camera
+
+
+def region_is_full_frame(render):
+    """True when the render region covers the whole camera frame."""
+    return (render.border_min_x <= 1e-4 and render.border_min_y <= 1e-4
+            and render.border_max_x >= 1.0 - 1e-4 and render.border_max_y >= 1.0 - 1e-4)
+
+
 def set_camera_view(context, enter):
     """Enter or leave camera view in the current viewport.
 

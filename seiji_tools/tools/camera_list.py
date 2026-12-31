@@ -10,6 +10,14 @@ mouse.
   * View button           -> look through it in this viewport, without changing
                              which camera renders; again to leave
   * Render button         -> make it the camera that renders
+  * Camera from View      -> new camera framed like this viewport, or a copy of
+                             the camera you are looking through
+  * Lock Camera to View   -> navigating this viewport moves the camera you are
+                             looking through (Blender's own setting)
+  * Limit Render to Frame -> Rendered view skips everything outside the camera
+                             frame. Final renders are not affected
+  * Lens Distortion       -> fold-out section with distortion settings for each
+                             camera (camera_lens.py)
 
 Cameras are sorted by name. Hidden ones are listed too, greyed out.
 """
@@ -18,12 +26,16 @@ import re
 
 import bpy
 from bpy.props import IntProperty, StringProperty
+from mathutils import Matrix, Vector
 
 from .. import common
+from . import camera_lens
 
 OP_POPUP = "seiji.camera_list_popup"
 OP_LOOK = "seiji.camera_look_through"
 OP_RENDER_CAM = "seiji.camera_set_render"
+OP_FROM_VIEW = "seiji.camera_from_view"
+OP_LIMIT = "seiji.camera_limit_render"
 
 SHORTCUTS = (("3D View", OP_POPUP),)
 
@@ -34,14 +46,7 @@ def natural_key(name):
             for part in re.split(r"(\d+)", name) if part]
 
 
-def viewed_camera(context):
-    """The camera this viewport is looking through, or None."""
-    space = context.space_data
-    if space is None or space.type != 'VIEW_3D' or space.region_3d is None:
-        return None
-    if space.region_3d.view_perspective != 'CAMERA':
-        return None
-    return space.camera if space.use_local_camera else context.scene.camera
+viewed_camera = common.viewed_camera
 
 
 # The highlighted row is simply the active object, so it never goes stale.
@@ -125,6 +130,124 @@ class SEIJI_OT_camera_set_render(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _new_name():
+    number = 1
+    while f"cam_{number:02d}" in bpy.data.objects:
+        number += 1
+    return f"cam_{number:02d}"
+
+
+def _frame_like_view(context, cam):
+    """Give `cam` the largest frame that fits in the viewport. Returns its matrix."""
+    space = context.space_data
+    view = space.region_3d
+    render = context.scene.render
+    aspect = ((render.resolution_x * render.pixel_aspect_x)
+              / (render.resolution_y * render.pixel_aspect_y))
+    half_x, half_y = 1.0 / view.window_matrix[0][0], 1.0 / view.window_matrix[1][1]
+    width = min(half_x, half_y * aspect)
+    longest = width if aspect >= 1.0 else width / aspect  # what the lens refers to
+
+    cam.clip_start, cam.clip_end = space.clip_start, space.clip_end
+    matrix = view.view_matrix.inverted()
+    if view.is_perspective:
+        cam.lens = cam.sensor_width / 2 / longest
+        return matrix
+
+    # An orthographic view also shows what is behind its own position, so back
+    # the camera away until everything is in front of it.
+    cam.type = 'ORTHO'
+    cam.ortho_scale = longest * 2
+    back = matrix.col[2].xyz.normalized()
+    depths = [(inst.matrix_world @ Vector(corner) - matrix.translation).dot(back)
+              for inst in context.evaluated_depsgraph_get().object_instances
+              if inst.object.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}
+              for corner in inst.object.bound_box]
+    if depths:
+        offset = max(max(depths), 0.0) + 1.0
+        matrix = Matrix.Translation(back * offset) @ matrix
+        cam.clip_end = max(cam.clip_end, offset - min(depths) + 1.0)
+    return matrix
+
+
+class SEIJI_OT_camera_from_view(bpy.types.Operator):
+    """Create a camera that matches this view and look through it. From inside a camera, copies that camera"""
+    bl_idname = OP_FROM_VIEW
+    bl_label = "Camera from View"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        return context.space_data is not None and context.space_data.type == 'VIEW_3D'
+
+    def execute(self, context):
+        scene = context.scene
+        space = context.space_data
+        name = _new_name()
+        source = viewed_camera(context)
+        if source is not None and source.type == 'CAMERA':
+            cam = source.data.copy()
+            cam.name = name
+            matrix = source.matrix_world.normalized()
+        else:
+            cam = bpy.data.cameras.new(name)
+            matrix = _frame_like_view(context, cam)
+        if cam.animation_data:
+            cam.animation_data_clear()
+
+        ob = bpy.data.objects.new(name, cam)
+        self._collection(context).objects.link(ob)
+        ob.matrix_world = matrix
+        if scene.camera is None:
+            scene.camera = ob
+        if context.mode == 'OBJECT':
+            for other in context.selected_objects:
+                other.select_set(False)
+            ob.select_set(True)
+            context.view_layer.objects.active = ob
+
+        entering = space.region_3d.view_perspective != 'CAMERA'
+        space.use_local_camera = ob != scene.camera
+        if space.use_local_camera:
+            space.camera = ob
+        common.set_camera_view(context, True)
+        if entering:
+            region = next(r for r in context.area.regions if r.type == 'WINDOW')
+            with context.temp_override(area=context.area, region=region):
+                bpy.ops.view3d.view_center_camera()
+        self.report({'INFO'}, f"Created {ob.name}")
+        return {'FINISHED'}
+
+    @staticmethod
+    def _collection(context):
+        """Beside the render camera, or else the active collection."""
+        scene = context.scene
+        local = [c for c in scene.collection.children_recursive if c.is_editable]
+        if scene.camera is not None:
+            for col in local:
+                if scene.camera.name in col.objects and col.objects[scene.camera.name] == scene.camera:
+                    return col
+        active = context.collection
+        return active if active in local else scene.collection
+
+
+class SEIJI_OT_camera_limit_render(bpy.types.Operator):
+    """In Rendered view, render only what is inside the camera frame. Replaces a render region you drew"""
+    bl_idname = OP_LIMIT
+    bl_label = "Limit Render to Frame"
+    bl_options = {'REGISTER', 'UNDO', 'INTERNAL'}
+
+    def execute(self, context):
+        render = context.scene.render
+        if render.use_border and common.region_is_full_frame(render):
+            render.use_border = False
+            return {'FINISHED'}
+        render.border_min_x = render.border_min_y = 0.0
+        render.border_max_x = render.border_max_y = 1.0
+        render.use_border = True
+        return {'FINISHED'}
+
+
 class SEIJI_OT_camera_list_popup(bpy.types.Operator):
     """List every camera in the scene at the mouse"""
     bl_idname = OP_POPUP
@@ -194,13 +317,27 @@ class VIEW3D_PT_seiji_cameras(bpy.types.Panel):
         count = sum(1 for ob in scene.objects if ob.type == 'CAMERA')
         if self.is_popover:
             layout.label(text=f"Cameras ({count})")
-        if not count:
+        if count:
+            rows = min(max(count, 3), 14)
+            layout.template_list(
+                "VIEW3D_UL_seiji_cameras", "", scene, "objects",
+                context.window_manager, "seiji_camera_index", rows=rows, maxrows=rows)
+        else:
             layout.label(text="No cameras in this scene", icon='INFO')
-            return
-        rows = min(max(count, 3), 14)
-        layout.template_list(
-            "VIEW3D_UL_seiji_cameras", "", scene, "objects",
-            context.window_manager, "seiji_camera_index", rows=rows, maxrows=rows)
+
+        space = context.space_data
+        if space is not None and space.type == 'VIEW_3D':
+            col = layout.column(align=True)
+            col.operator(OP_FROM_VIEW, icon='ADD')
+            row = col.row(align=True)
+            row.active = space.lock_camera or viewed_camera(context) is not None
+            row.prop(space, "lock_camera", text="Lock Camera to View", toggle=True,
+                     icon='LOCKED' if space.lock_camera else 'UNLOCKED')
+            render = scene.render
+            col.operator(OP_LIMIT, icon='FULLSCREEN_ENTER',
+                         depress=render.use_border and common.region_is_full_frame(render))
+        if count:
+            camera_lens.draw(layout, context)
 
 
 # ---------------------------------------------------------------------------
@@ -210,6 +347,8 @@ class VIEW3D_PT_seiji_cameras(bpy.types.Panel):
 classes = (
     SEIJI_OT_camera_look_through,
     SEIJI_OT_camera_set_render,
+    SEIJI_OT_camera_from_view,
+    SEIJI_OT_camera_limit_render,
     SEIJI_OT_camera_list_popup,
     VIEW3D_UL_seiji_cameras,
     VIEW3D_PT_seiji_cameras,
@@ -223,6 +362,7 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
         _state["classes"].append(cls)
+    camera_lens.register()
 
     bpy.types.WindowManager.seiji_camera_index = IntProperty(
         name="Camera", description="Click to select, double-click to rename",
@@ -245,6 +385,7 @@ def unregister():
         del bpy.types.WindowManager.seiji_camera_index
         _state["props"] = False
 
+    camera_lens.unregister()
     for cls in reversed(_state["classes"]):
         bpy.utils.unregister_class(cls)
     _state["classes"].clear()
