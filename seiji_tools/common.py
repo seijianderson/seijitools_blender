@@ -49,3 +49,38 @@ def set_camera_view(context, enter):
     region = next(r for r in context.area.regions if r.type == 'WINDOW')
     with context.temp_override(area=context.area, region=region):
         bpy.ops.view3d.view_camera()
+
+
+def find_window(context, ui_type):
+    """An extra window that holds nothing but this kind of editor, or None."""
+    for window in context.window_manager.windows:
+        areas = window.screen.areas
+        if window.parent is not None and len(areas) == 1 and areas[0].ui_type == ui_type:
+            return window
+    return None
+
+
+def open_window(context, ui_type):
+    """Open such a window. Returns it, or None."""
+    before = {w.as_pointer() for w in context.window_manager.windows}
+    bpy.ops.wm.window_new()
+    for window in context.window_manager.windows:
+        if window.as_pointer() not in before:
+            window.screen.areas[0].ui_type = ui_type
+            return window
+    return None
+
+
+def frame_all(ui_type, operator):
+    """Timer callback: fit the contents of that window. It has to be drawn once before."""
+    def run():
+        window = find_window(bpy.context, ui_type)
+        if window is not None:
+            area = window.screen.areas[0]
+            region = next(r for r in area.regions if r.type == 'WINDOW')
+            with bpy.context.temp_override(window=window, area=area, region=region):
+                if operator().poll():
+                    operator()()
+            area.tag_redraw()
+        return None
+    return run

@@ -265,7 +265,7 @@ def node_factors(amount, fringe, fill):
     return k, 1.0 / (1.0 + (2.0 * most if fill and most > 0.0 else most))
 
 
-def _camera_frame(context, ob):
+def camera_frame(context, ob):
     """Center and half size of the camera frame in the viewport, in pixels."""
     matrix = ob.matrix_world.normalized()
     points = [location_3d_to_region_2d(context.region, context.region_data, matrix @ corner)
@@ -291,7 +291,7 @@ def _draw_viewport():
     amount, fringe = ob.data.get(AMOUNT, 0.0), ob.data.get(FRINGE, 0.0)
     if not amount and not fringe:
         return
-    frame = _camera_frame(context, ob)
+    frame = camera_frame(context, ob)
     if frame is None:
         return
     k, scale = node_factors(amount, fringe, ob.data.get(FILL, True))

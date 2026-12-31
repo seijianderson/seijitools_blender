@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Render Queue</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23202327'/><path d='M3 4h10M3 8h10M3 12h6' stroke='%23f0a04b' stroke-width='2'/></svg>">
+<style>
+:root {
+  color-scheme: dark;
+  --ground: #17191c; --panel: #202327; --raised: #2a2e33; --line: #343940;
+  --text: #e6e4df; --soft: #9a9d9f; --faint: #8a8e92;
+  --lit: #f0a04b; --lit-text: #221503; --good: #7fb58d; --bad: #e8786a; --cold: #7ea6c9;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace;
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--ground); color: var(--text); font: 14px/1.45 var(--sans); min-height: 100vh; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 6px 13px; cursor: pointer; white-space: nowrap; }
+button:hover { background: #343940; }
+button:disabled { opacity: .4; cursor: default; }
+button.main { background: var(--lit); border-color: var(--lit); color: var(--lit-text); font-weight: 600; }
+button.main:hover:not(:disabled) { background: #ffb566; }
+:focus-visible { outline: 2px solid var(--lit); outline-offset: 2px; }
+
+header { position: sticky; top: 0; z-index: 2; background: var(--ground); border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; gap: 14px 20px; align-items: center; flex-wrap: wrap; }
+header > div:first-child { flex: 1 1 220px; min-width: 0; }
+h1 { font-size: 17px; font-weight: 600; }
+#status { color: var(--soft); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+main { padding: 16px 20px 40px; max-width: 1100px; margin: 0 auto; }
+
+.job { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; background: var(--panel); border: 1px solid transparent; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+.job.rendering { border-color: #6b4c29; }
+.job.over { border-top-color: var(--lit); }
+.job.dragged { opacity: .4; }
+.thumb { width: 148px; aspect-ratio: 16 / 9; border-radius: 4px; background: #111315; object-fit: contain; display: block; }
+.thumb.none { display: grid; place-items: center; color: var(--faint); font-size: 12px; }
+.waiting .grab { cursor: grab; }
+.name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.name span { color: var(--soft); font-weight: 400; }
+.facts { color: var(--soft); display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.facts b { font: 13px var(--mono); color: var(--text); font-weight: 400; }
+.state { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.state .time { font: 13px/1.6 var(--mono); color: var(--soft); }
+.s-rendering { color: var(--lit); } .s-paused { color: var(--cold); } .s-done { color: var(--good); }
+.s-failed { color: var(--bad); } .s-waiting, .s-reading, .s-cancelled { color: var(--soft); }
+.warning { color: var(--lit); overflow-wrap: anywhere; }
+.fresh { color: var(--cold); }
+.error { color: var(--bad); overflow-wrap: anywhere; }
+.strip { height: 8px; margin-top: 8px; border-radius: 2px; background: #111315; position: relative; overflow: hidden; }
+.strip i { position: absolute; inset: 0 auto 0 0; background: var(--lit); }
+.done .strip i { background: var(--good); }
+.strip i.now { background: #a97138; }
+.buttons { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; max-width: 290px; }
+.buttons button { padding: 4px 10px; font-size: 13px; }
+.edit { display: flex; gap: 8px 12px; align-items: center; margin-top: 8px; color: var(--soft); flex-wrap: wrap; }
+.edit input, .edit select { background: #15171a; border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; }
+.edit input { width: 84px; font-family: var(--mono); font-size: 13px; }
+.edit.custom { gap: 8px 14px; padding: 9px 11px; background: #1a1d20; border-radius: 6px; }
+.edit.custom input[type=checkbox] { width: auto; accent-color: var(--lit); }
+.edit label { display: flex; gap: 6px; align-items: center; }
+
+#empty { text-align: center; color: var(--soft); padding: 80px 20px; max-width: 460px; margin: 0 auto; }
+#empty h2 { color: var(--text); font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+footer { color: var(--soft); display: flex; gap: 8px 20px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 18px; }
+footer select { background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+#toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-radius: 7px; padding: 9px 16px; max-width: calc(100vw - 32px); box-shadow: 0 6px 24px #0009; }
+#drop { position: fixed; inset: 10px; border: 2px dashed var(--lit); border-radius: 10px; background: #17191ce6; display: grid; place-items: center; font-size: 18px; z-index: 5; pointer-events: none; }
+dialog { margin: auto; width: min(900px, calc(100vw - 32px)); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 16px; }
+dialog::backdrop { background: #000a; }
+dialog pre { font: 12px/1.5 var(--mono); background: #111315; border-radius: 5px; padding: 12px; height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0; }
+dialog form { display: flex; justify-content: flex-end; }
+[hidden] { display: none !important; }
+@media (max-width: 720px) {
+  header, main { padding-left: 16px; padding-right: 16px; }
+  .job { grid-template-columns: 96px minmax(0, 1fr); }
+  .thumb { width: 96px; }
+  .buttons { grid-column: 1 / -1; max-width: none; justify-content: flex-start; margin-top: 6px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Render Queue</h1><p id="status" role="status">Connecting</p></div>
+  <div class="actions">
+    <button id="add">Add Files</button>
+    <button id="stop" title="Stop rendering and free the graphics card. Finished frames are kept">Stop</button>
+    <button id="pause" title="Freeze the render where it is. The graphics card first finishes the batch it is on, which can take some seconds. Stop frees it right away">Pause</button>
+    <button id="start" class="main">Start</button>
+  </div>
+</header>
+<main>
+  <div id="list"></div>
+  <div id="empty" hidden><h2>Nothing queued</h2>
+    <p>In Blender, open the Render panel and click Queue Image or Queue Animation. You can also add .blend files here.</p></div>
+  <footer>
+    <label>Skip a job when it is stuck for
+      <select id="stuck"><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="180">3 hours</option><option value="0">Never skip</option></select></label>
+    <span class="actions"><button id="clear">Clear Finished</button><button id="quit">Quit</button></span>
+  </footer>
+</main>
+<div id="toast" role="alert" hidden></div>
+<div id="drop" hidden>Drop .blend files to add them</div>
+<dialog id="log"><h1></h1><pre tabindex="0"></pre><form method="dialog"><button>Close</button></form></dialog>
+<script>
+"use strict";
+const TOKEN = "%TOKEN%", RUN = "%RUN%";
+const $ = id => document.getElementById(id);
+let state = null, dragged = null, gone = false, misses = 0;
+const drawn = new Map();   // job id -> what its row was last drawn from
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key in node) node[key] = value; else node.setAttribute(key, value);
+  }
+  node.append(...children.filter(c => c !== null && c !== undefined));
+  return node;
+}
+
+let toastTimer;
+function toast(text) {
+  $("toast").textContent = text; $("toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").hidden = true, 6000);
+}
+
+async function act(action, data = {}) {
+  try {
+    const reply = await fetch("/api/" + action, { method: "POST", body: JSON.stringify(data),
+      headers: { "Content-Type": "application/json", "X-Queue-Token": TOKEN } });
+    const result = await reply.json();
+    if (reply.status === 403) location.reload();  // the queue was restarted, by an update for example
+    else if (result.error) toast(result.error);
+    refresh();
+    return result;
+  } catch { toast("The render queue is not running. Open it from Blender"); return {}; }
+}
+
+function span(seconds) {
+  if (seconds === null || seconds === undefined) return "";
+  if (seconds < 9.95) return `${seconds.toFixed(1)} s`;
+  seconds = Math.round(seconds);
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60), s = seconds % 60;
+  return h ? `${h} h ${m} min` : m ? `${m} min ${s} s` : `${s} s`;
+}
+
+const ENGINES = { CYCLES: "Cycles", BLENDER_WORKBENCH: "Workbench" };
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const title = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+function strip(job) {
+  const bar = el("div", { className: "strip" });
+  if (job.status === "done") bar.append(el("i", { style: "width:100%" }));
+  else if (job.mode === "still") bar.append(el("i", { style: `width:${(job.part || 0) * 100}%` }));
+  else {
+    const total = job.end - job.start + job.step;
+    const place = f => (f - job.start) / total * 100;
+    for (const [a, b] of job.ranges) {
+      if (b < job.start || a > job.end) continue;
+      const from = Math.max(a, job.start), to = Math.min(b, job.end);
+      bar.append(el("i", { style: `left:${place(from)}%;width:${place(to + job.step) - place(from)}%` }));
+    }
+    if (job.status === "rendering" && job.frame !== null)
+      bar.append(el("i", { className: "now", style: `left:${place(job.frame)}%;width:${(job.part || 0) * 100 * job.step / total}%` }));
+  }
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-valuenow", Math.round((job.mode === "still" ? (job.part || +(job.status === "done")) : job.finished / Math.max(1, job.frames)) * 100));
+  return bar;
+}
+
+function stateLine(job) {
+  const line = el("div", { className: "state" });
+  const say = (kind, text) => line.append(el("span", { className: "s-" + kind }, text));
+  const time = text => line.append(el("span", { className: "time" }, text));
+  if (job.status === "rendering") {
+    if (state.paused) say("paused", "Paused");
+    else say("rendering", job.mode === "still" || job.frame === null ? job.note : `Frame ${job.frame}: ${job.note}`);
+    if (job.mode === "anim") time(`${job.finished} of ${job.frames}`);
+    time(span(job.elapsed));
+    if (job.left !== null) time(`about ${span(job.left)} left`);
+  } else if (job.status === "done") {
+    say("done", "Done"); time(span(job.elapsed));
+    if (job.frames > 1) time(`${span(job.elapsed / job.frames)} per frame`);
+  } else if (job.status === "waiting") {
+    say("waiting", job.finished ? `Continues where it stopped: ${job.finished} of ${plural(job.frames, "frame")} done` : "Waiting");
+  } else if (job.status === "reading") say("reading", "Reading the file");
+  else if (job.status === "cancelled") {
+    say("cancelled", job.finished ? `Cancelled after ${plural(job.finished, "frame")}` : "Cancelled");
+  } else say("failed", job.finished && job.mode === "anim" ? `Failed after ${plural(job.finished, "frame")}` : "Failed");
+  return line;
+}
+
+function editRow(job) {
+  if (job.status !== "waiting" && job.status !== "failed" && job.status !== "cancelled") return null;
+  const row = el("div", { className: "edit" });
+  if (job.mode === "anim") {
+    const start = el("input", { type: "number", value: job.start, "aria-label": "First frame" });
+    const end = el("input", { type: "number", value: job.end, "aria-label": "Last frame" });
+    const send = () => act("edit", { id: job.id, start: +start.value, end: +end.value }).then(() => drawn.delete(job.id));
+    start.onchange = end.onchange = e => { delete e.target.dataset.typing; send(); };
+    row.append(el("label", {}, "Frames", start), el("label", {}, "to", end));
+  }
+  if (!job.finished && state.presets.length && job.engine) {
+    const pick = el("select", {}, el("option", { value: "" }, "As in the file"),
+      ...state.presets.map(p => el("option", { value: p }, title(p))), el("option", { value: "custom" }, "Custom"));
+    pick.value = job.quality;
+    pick.onchange = () => { pick.blur(); act("edit", { id: job.id, quality: pick.value }); };
+    row.append(el("label", {}, "Quality", pick));
+    return el("div", {}, row, settingsRow(job));
+  }
+  return row.childNodes.length ? row : null;
+}
+
+let proportional = true;
+function settingsRow(job) {
+  const row = el("div", { className: "edit custom" }), now = job.settings;
+  const send = values => act("edit", { id: job.id, custom: values }).then(r => { if (r.error) drawn.delete(job.id); });
+  const number = (text, name, props, values) => {
+    const input = el("input", { type: "number", value: now[name] ?? "", "aria-label": text, ...props });
+    input.onchange = () => { delete input.dataset.typing; send(values ? values(+input.value) : { [name]: +input.value }); };
+    row.append(el("label", {}, text, input));
+  };
+  const fit = value => Math.max(4, Math.round(value / 2) * 2);  // even, as video needs
+  number("Width", "width", { min: 4, step: 2 }, v => ({ width: v, ...(proportional && v > 0 ? { height: fit(v * now.height / now.width) } : {}) }));
+  number("Height", "height", { min: 4, step: 2 }, v => ({ height: v, ...(proportional && v > 0 ? { width: fit(v * now.width / now.height) } : {}) }));
+  const lock = el("input", { type: "checkbox", checked: proportional });
+  lock.onchange = () => { proportional = lock.checked; drawn.clear(); draw(); };
+  row.append(el("label", { title: "Change width and height together, so the framing stays the same" }, lock, "Keep proportions"));
+  number("Scale %", "percent", { min: 1, max: 400 });
+  if (job.engine !== "BLENDER_WORKBENCH") number(job.engine === "CYCLES" ? "Max Samples" : "Samples", "samples", { min: 1 });
+  if (job.engine === "CYCLES" && job.quality === "custom") {
+    number("Noise Threshold", "noise", { min: 0, max: 1, step: 0.005, placeholder: "As in file", title: "Cycles stops early once a frame is this clean. 0 always renders every sample" });
+    const pick = el("select", { "aria-label": "Denoiser" }, now.denoiser === null ? el("option", { value: "file" }, "As in the file") : null, el("option", { value: "" }, "Off"),
+      el("option", { value: "OPENIMAGEDENOISE" }, "OpenImageDenoise"), el("option", { value: "OPTIX" }, "OptiX"));
+    pick.value = now.denoiser ?? "file";
+    pick.onchange = () => { pick.blur(); send({ denoiser: pick.value === "file" ? null : pick.value }); };
+    row.append(el("label", {}, "Denoiser", pick));
+  }
+  return row;
+}
+addEventListener("input", e => { if (e.target.type === "number") e.target.dataset.typing = "1"; });
+
+function buttons(job, index) {
+  const box = el("div", { className: "buttons" });
+  const add = (text, run, label, off) => box.append(el("button", { onclick: run, title: label || "", "aria-label": label && text.length < 2 ? label : text, disabled: !!off }, text));
+  if (job.status === "waiting" || job.status === "reading") {
+    add("↑", () => act("move", { id: job.id, index: index - 1 }), "Move up", index === 0);
+    add("↓", () => act("move", { id: job.id, index: index + 1 }), "Move down", index === state.jobs.length - 1);
+  }
+  if (job.has_output) add("Open Folder", () => act("open", { id: job.id }));
+  if (job.status === "failed" || job.status === "cancelled") add(job.finished ? "Continue" : "Try Again", () => act("retry", { id: job.id }));
+  if (job.status === "done") add("Render Again", () => again("retry", job), "Render the same snapshot again, into a new folder");
+  if (["done", "failed", "cancelled", "waiting"].includes(job.status) && job.engine)
+    add(job.status === "waiting" ? "Update" : "Update and Render", () => again("update", job), job.newer
+      ? "Take a new snapshot of the .blend as it is saved now. Camera, frames and quality stay"
+      : "The .blend has not been saved since this shot was queued", !job.newer);
+  if (job.status === "failed" || job.status === "rendering" || job.restarts) add("Log", () => showLog(job));
+  if (job.status === "rendering") add("Cancel", () => act("cancel", { id: job.id }), "Cancel this job and go on to the next");
+  else add("Remove", () => act("remove", { id: job.id }), "Remove from the list. Rendered images are kept");
+  return box;
+}
+
+async function again(action, job) {
+  const result = await act(action, { id: job.id });
+  if (!result.error && !state.running && job.status !== "waiting") toast("Back in the queue. Press Start to render it");
+}
+
+async function showLog(job) {
+  const text = await (await fetch("/log/" + job.id)).text();
+  $("log").querySelector("h1").textContent = "Log: " + job.name;
+  const pre = $("log").querySelector("pre");
+  pre.textContent = text; $("log").showModal(); pre.scrollTop = pre.scrollHeight;
+}
+
+function row(job, index) {
+  const samples = job.samples && job.engine !== "BLENDER_WORKBENCH" ? plural(job.samples, "sample") : null;
+  const facts = el("div", { className: "facts" });
+  if (job.engine) {
+    const frames = job.mode === "still" ? `frame ${job.start}` : `${job.start}–${job.end}` + (job.step > 1 ? ` step ${job.step}` : "");
+    facts.append(el("span", {}, el("b", {}, frames)), el("span", {}, el("b", {}, job.size.join(" × "))),
+      el("span", {}, ENGINES[job.engine] || "EEVEE"));
+    if (samples) facts.append(el("span", {}, samples));
+  }
+  const picture = job.thumb
+    ? el("img", { className: "thumb", alt: "Latest frame", src: `/thumb/${job.id}?${job.thumb}`, draggable: false })
+    : el("div", { className: "thumb none" }, job.mode === "still" ? "Image" : "Animation");
+  const node = el("section", { className: "job " + job.status, title: "" },
+    el("div", { className: "grab" }, picture),
+    el("div", {}, el("div", { className: "name", title: job.source }, job.name, el("span", {}, job.camera ? "  " + job.camera : "")),
+      facts, stateLine(job),
+      job.status === "failed" ? el("div", { className: "error" }, job.error)
+        : job.restarts ? el("div", { className: "warning" }, `Restarted ${job.restarts === 1 ? "once" : job.restarts + " times"}. Last reason: ${job.error}`) : null,
+      job.warning ? el("div", { className: "warning" }, job.warning) : null,
+      job.newer && job.status !== "rendering" && job.status !== "reading" ? el("div", { className: "fresh" }, "The file has been saved since this snapshot") : null,
+      job.status === "reading" || (job.status === "waiting" && !job.finished) ? null : strip(job), editRow(job)),
+    buttons(job, index));
+  node.dataset.id = job.id;
+  const grab = node.querySelector(".grab");
+  if (job.status === "waiting") {
+    grab.draggable = true; grab.title = "Drag to reorder";
+    grab.ondragstart = e => { dragged = job.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", job.id); node.classList.add("dragged"); };
+    grab.ondragend = () => { dragged = null; node.classList.remove("dragged"); document.querySelectorAll(".over").forEach(n => n.classList.remove("over")); };
+  }
+  node.ondragover = e => { if (dragged && dragged !== job.id) { e.preventDefault(); node.classList.add("over"); } };
+  node.ondragleave = () => node.classList.remove("over");
+  node.ondrop = e => {
+    if (!dragged) return;
+    e.preventDefault(); node.classList.remove("over");
+    const from = state.jobs.findIndex(j => j.id === dragged), to = state.jobs.findIndex(j => j.id === job.id);
+    act("move", { id: dragged, index: from < to ? to - 1 : to });
+  };
+  return node;
+}
+
+function draw() {
+  const jobs = state.jobs, list = $("list");
+  const current = jobs.find(j => j.status === "rendering");
+  const waiting = jobs.filter(j => j.status === "waiting" || j.status === "reading").length;
+  const failed = jobs.filter(j => j.status === "failed").length;
+  let text;
+  if (state.paused) text = "Paused. Continue picks up where it stopped";
+  else if (current || state.running) text = (current ? "Rendering" : "Starting") + (waiting ? `, ${waiting} waiting` : "");
+  else if (waiting) text = `${plural(waiting, "job")} waiting. Press Start when you are ready`;
+  else text = jobs.length ? "All finished" : "Ready";
+  if (failed) text += `. ${failed} failed`;
+  $("status").textContent = text;
+  document.title = current ? `${Math.round((current.mode === "still" ? current.part : current.finished / Math.max(1, current.frames)) * 100)}% Render Queue` : "Render Queue";
+  $("start").disabled = (state.running && !state.paused) || !(waiting || state.paused);
+  $("start").textContent = state.paused ? "Continue" : "Start";
+  $("pause").disabled = !current || state.paused;
+  $("stop").disabled = !current && !state.running;
+  $("add").hidden = !state.can_add;
+  $("clear").disabled = !jobs.some(j => j.status === "done" || j.status === "cancelled");
+  $("empty").hidden = jobs.length > 0;
+  if (document.activeElement !== $("stuck")) $("stuck").value = state.stuck_minutes;
+
+  for (const node of [...list.children]) if (!jobs.some(j => j.id === node.dataset.id)) { node.remove(); drawn.delete(node.dataset.id); }
+  jobs.forEach((job, index) => {
+    const key = JSON.stringify([job, index, jobs.length, state.paused, state.presets]);
+    let node = list.querySelector(`[data-id="${job.id}"]`);
+    const busy = node && (node.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.dataset.typing) || dragged);
+    if (!node || (drawn.get(job.id) !== key && !busy)) {
+      const focus = node && node.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+      const fresh = row(job, index);
+      if (node) node.replaceWith(fresh); else list.append(fresh);
+      if (focus) fresh.querySelector(`[aria-label="${focus}"]`)?.focus();
+      node = fresh; drawn.set(job.id, key);
+    }
+    if (list.children[index] !== node && !dragged) list.insertBefore(node, list.children[index] || null);
+  });
+}
+
+async function refresh() {
+  if (gone) return;
+  try {
+    const fresh = await (await fetch("/state")).json();
+    if (fresh.run !== RUN) return location.reload();  // restarted, maybe as a newer version
+    state = fresh; misses = 0; draw();
+  } catch {
+    if (++misses > 2) {
+      $("status").textContent = "The render queue is not running. Open it from Blender";
+      for (const id of ["start", "pause", "stop"]) $(id).disabled = true;
+    }
+  }
+}
+
+$("start").onclick = () => act("start");
+$("pause").onclick = () => act("pause");
+$("stop").onclick = () => act("stop");
+$("clear").onclick = () => act("clear");
+$("stuck").onchange = e => act("settings", { stuck_minutes: +e.target.value });
+$("quit").onclick = async () => {
+  if (state?.jobs.some(j => j.status === "rendering") && !confirm("A render is running. Quit and continue it another time?")) return;
+  await act("quit"); gone = true; $("status").textContent = "The render queue has quit. You can close this window";
+  $("list").replaceChildren(); $("empty").hidden = true; document.querySelectorAll("header button, footer button").forEach(b => b.disabled = true);
+};
+const added = r => { if (r.added) toast(`Added ${plural(r.added, "file")}`); };
+$("add").onclick = async () => {
+  $("add").disabled = true;
+  let result = await act("browse");
+  $("add").disabled = false;
+  if (result.ask) {
+    const path = prompt("Full path of the .blend file");
+    if (!path) return;
+    result = await act("add_files", { paths: [path] });
+    if (!result.added) toast("There is no .blend file at that path");
+  }
+  added(result);
+};
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+addEventListener("dragover", e => { if (hasFiles(e)) { e.preventDefault(); $("drop").hidden = false; } });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").hidden = true; });
+addEventListener("drop", async e => {
+  $("drop").hidden = true;
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const files = [...e.dataTransfer.files].filter(f => f.name.toLowerCase().endsWith(".blend"))
+    .map(f => ({ name: f.name, size: f.size, modified: f.lastModified }));
+  if (!files.length) return toast("Only .blend files can be added");
+  const result = await act("dropped", { files });
+  if (result.lost?.length) toast(`Could not tell which folder ${result.lost.join(", ")} is in. Use Add Files instead`);
+  else added(result);
+});
+refresh(); setInterval(refresh, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

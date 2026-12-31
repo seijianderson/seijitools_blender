@@ -1,6 +1,6 @@
 # Seiji Tools for Blender
 
-Eleven small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering, cameras with lens distortion, and animation curves.
+Fifteen small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering with a queue, cameras with composition guides and lens distortion, and animation.
 
 Each tool can be switched off on its own, and every shortcut can be changed, in **Edit > Preferences > Add-ons > Seiji Tools**.
 
@@ -16,10 +16,14 @@ Each tool can be switched off on its own, and every shortcut can be changed, in 
 | [Cursor Rotate](#cursor-rotate) | `Shift+Alt+R` | Rotate the selection around the 3D cursor, on the cursor's own axes |
 | [Cursor Aim](#cursor-aim) | `Shift+Right Click`, drag to aim | Place the 3D cursor on a surface and aim its Y axis |
 | [Slide to Vertex](#slide-to-vertex) | `Shift+Alt+V` (mesh Edit Mode) | Slide one selected vertex straight toward another |
-| [Render Panel](#render-panel) | `Ctrl+Shift+F12`, or sidebar (`N`) > **Render** | Render settings, quality presets and auto-named saves in one panel |
-| [Camera List](#camera-list) | `Shift+Alt+C`, or sidebar (`N`) > **Cameras** | Every camera in one list to select, look through or set for rendering, with [lens distortion](#lens-distortion) per camera |
+| [Render Panel](#render-panel) | `Ctrl+Shift+F12`, or sidebar (`N`) > **Render** | Render settings, quality presets, auto-named saves and a [render queue](#render-queue) in one panel |
+| [Camera List](#camera-list) | `Shift+Alt+C`, or sidebar (`N`) > **Cameras** | Every camera in one list to select, look through or set for rendering, with [composition guides](#composition) and [lens distortion](#lens-distortion) |
+| [Offset Animation](#offset-animation) | `Shift+Alt+O`, or the button after Proportional Editing | Move an object together with its whole animation |
+| [Graph Window](#graph-window) | `Shift+Alt+F`, or the button in the Outliner header | Curves of the selected objects in their own Graph Editor window |
 | [Graph Easing](#graph-easing) | `Alt+E` (Graph Editor), or its sidebar (`N`) > **Easing** | Set how strongly keyframes ease, as a percentage, per side |
+| [Graph Infinity](#graph-infinity) | Graph Editor sidebar (`N`) > **Easing** | Hold, continue or loop curves before and after their keys |
 | [Graph Track Select](#graph-track-select) | click a track in the Graph Editor | Also selects that track's keyframes |
+| [Material Window](#material-window) | button in the material's **Surface** panel | The material's nodes in their own Shader Editor window |
 
 Two shortcuts replace Blender defaults over the 3D viewport:
 
@@ -87,15 +91,36 @@ Mirror modifier clipping is respected.
 - **Draft / Preview / Final** set size, samples and noise threshold together. Use the arrow beside them to store your own values.
 - Camera, size, quality, look, frame range and output settings are Blender's own, so they stay in step with the Properties editor.
 
+- The **Denoiser** dropdown under Quality switches between OpenImageDenoise and OptiX (Cycles).
+
 `F12` is unchanged and still renders without saving.
+
+#### Render Queue
+
+**Queue Image** and **Queue Animation** add the shot to a separate window that renders a list of shots one after another. It keeps going when Blender is closed, and nothing renders until you press **Start**.
+
+- Each shot is a snapshot of your file, unsaved changes included, so you can keep working. Linked files are not part of it.
+- Change the order, frame range, resolution, samples, noise threshold or denoiser of a shot before it starts, or pick a Draft / Preview / Final preset.
+- **Pause** freezes the render, **Stop** frees the graphics card. An image sequence continues from its last finished frame, also after a crash. A video starts over.
+- **Update and Render** takes a new snapshot from the .blend as it is saved now and keeps the shot's camera, frames and quality. **Render Again** repeats the old one.
+- **Add Files** queues other .blend files without opening them. Files that depend on Python drivers are better queued from inside Blender, where you have allowed them to run.
+
+It is a small local program that runs on the Python that comes with Blender. Its page is only reachable from the same computer, and it quits by itself when it has nothing to do. The list and snapshots are kept in `%LOCALAPPDATA%\Seiji Render Queue` on Windows, `~/Library/Application Support/Seiji Render Queue` on macOS and `~/.local/share/Seiji Render Queue` on Linux. So far it has only been tested on Windows.
 
 ### Camera List
 
 Click a name to select the camera, double-click to rename it. The first button looks through the camera without changing which one renders; the second makes it the render camera. Cameras are sorted by name, and hidden ones are greyed out.
 
+- **Make Local** ties this viewport to the highlighted camera, whichever camera renders. Click again to follow the render camera.
 - **Camera from View** makes a new camera framed like the viewport, or copies the camera you are looking through.
 - **Lock Camera to View** makes navigating the viewport move the camera.
 - **Limit Render to Frame** makes Rendered view skip everything outside the camera frame. Final renders are not affected.
+
+#### Composition
+
+A fold-out section with guides over the camera frame: thirds, golden ratio, center, diagonals, golden spiral, a grid of your own and safe areas. **Crop** shows how 2.39, 1.85, 16:9, 1:1, 4:5, 9:16 or any other ratio would frame the shot, and the guides follow it.
+
+They work with every camera, also linked ones, can be hidden per viewport and never appear in renders.
 
 #### Lens Distortion
 
@@ -107,6 +132,20 @@ A fold-out section in the Cameras panel. **Add to** *camera* sets up the composi
 
 While it shows in Solid or Wireframe view, gizmos and on-screen text are hidden inside the camera frame, and clicks land where objects really are rather than where they appear. Material Preview and Rendered view use the render camera's lens, even when you look through another camera.
 
+### Offset Animation
+
+Moves an animated object together with its whole animation, for example to reframe a camera and keep its dolly.
+
+- Turn on the button after Proportional Editing, and every way of moving an object counts: `G`, `R`, `S`, gizmos, and navigating with **Lock Camera to View**.
+- `Shift+Alt+O` does the same for a single move.
+- Works in Object Mode on location, rotation and scale keys. No keys are added: Auto Keying is off meanwhile and comes back afterwards.
+
+NLA strips, bones and animation linked from another file are not supported.
+
+### Graph Window
+
+Opens a Graph Editor window for the selected objects and fits their curves to it. Click again to load another selection into the same window. Also in the Outliner's right-click menu.
+
 ### Graph Easing
 
 `100 %` is Blender's default handle length, `0 %` is no easing, and up to `300 %` reaches the next key.
@@ -116,13 +155,31 @@ While it shows in Solid or Wireframe view, gizmos and on-screen text are hidden 
 - `Alt+E` and drag to set it at the mouse: `A` before, `D` after, `S` both, `F` flatten, `Shift` fine, `Ctrl` for 10 % steps, or type a number.
 - **Reset to Automatic** returns to Blender's automatic handles.
 
+### Graph Infinity
+
+Two menus, **Before** the first key and **After** the last one, for the selected curves or all in view:
+
+| Option | What the curve does |
+|---|---|
+| **Hold** | Stays at the value of the end key |
+| **Continue** | Keeps going at the speed it has there. A curve that eases to a stop has nothing to continue |
+| **Loop** | Repeats. Smooth when the first and last value are the same |
+| **Loop with Offset** | Repeats, each time from where the last one ended |
+| **Ping-Pong** | Repeats, every other time backwards |
+
+It is saved as Blender's own curve settings, so files work without Seiji Tools.
+
 ### Graph Track Select
 
 Clicking a track in the Graph Editor's list also selects its keyframes, so `Numpad .` frames them and any key tool works right away. A group header selects the keys of every track in it.
 
+### Material Window
+
+**Open in Shader Editor**, at the top of a material's Surface panel, opens its nodes in their own window. The window follows the active object and its selected material.
+
 ## Building from source
 
-The extension lives in [`seiji_tools/`](seiji_tools). Each tool is one module in [`seiji_tools/tools/`](seiji_tools/tools), listed in `TOOLS` in [`seiji_tools/__init__.py`](seiji_tools/__init__.py).
+The extension lives in [`seiji_tools/`](seiji_tools). Each tool is one module in [`seiji_tools/tools/`](seiji_tools/tools), listed in `TOOLS` in [`seiji_tools/__init__.py`](seiji_tools/__init__.py). The render queue is in [`seiji_tools/queue_app/`](seiji_tools/queue_app).
 
 ```
 blender --command extension validate seiji_tools

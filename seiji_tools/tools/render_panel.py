@@ -8,6 +8,8 @@ Ctrl+Shift+F12 to pop it up anywhere.
     never overwrite an earlier render:
         renders/<file>_<camera>_001.png
         renders/<file>_<camera>_anim_001/<file>_<camera>_0001.png
+  * Queue Image / Queue Animation add the shot to the Render Queue, a separate
+    window that renders a list of shots one after another (render_queue.py)
   * Draft / Preview / Final set size and quality in one click
   * Camera, size, quality, look, animation and output settings underneath are
     Blender's own settings, so they stay in step with the Properties editor
@@ -22,6 +24,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 
 from .. import common
+from . import render_queue
 
 TOOL = "render_panel"
 OP_RENDER = "seiji.render"
@@ -396,8 +399,10 @@ def _draw_quality(body, scene):
         sub.prop(cy, "adaptive_threshold", text="")
         col.prop(cy, "time_limit")
         body.prop(cy, "use_denoising", text="Denoise")
-        if cy.use_denoising and cy.denoiser == 'OPENIMAGEDENOISE' and hasattr(cy, "denoising_use_gpu"):
-            body.prop(cy, "denoising_use_gpu", text="Denoise on GPU")
+        if cy.use_denoising:
+            body.prop(cy, "denoiser", text="Denoiser")
+            if cy.denoiser == 'OPENIMAGEDENOISE' and hasattr(cy, "denoising_use_gpu"):
+                body.prop(cy, "denoising_use_gpu", text="Denoise on GPU")
     elif r.engine != 'BLENDER_WORKBENCH':
         body.prop(scene.eevee, "taa_render_samples", text="Samples")
         if hasattr(scene.eevee, "use_raytracing"):
@@ -457,6 +462,7 @@ class VIEW3D_PT_seiji_render(bpy.types.Panel):
         row = col.row(align=True)
         row.operator("render.view_show", text="Last Render", icon='IMAGE_DATA')
         row.operator(OP_FOLDER, text="Open Folder", icon='FILE_FOLDER')
+        render_queue.draw(layout.column(align=True))
 
         notes = layout.column(align=True)
         if scene.camera is None:
@@ -521,6 +527,7 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
         _state["classes"].append(cls)
+    render_queue.register()
 
     bpy.types.Scene.seiji_render_auto = BoolProperty(
         name="Name Automatically", default=True,
@@ -554,6 +561,7 @@ def unregister():
         del bpy.types.Scene.seiji_render_auto
         _state["props"] = False
 
+    render_queue.unregister()
     for cls in reversed(_state["classes"]):
         bpy.utils.unregister_class(cls)
     _state["classes"].clear()

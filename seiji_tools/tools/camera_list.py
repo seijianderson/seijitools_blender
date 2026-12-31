@@ -10,6 +10,9 @@ mouse.
   * View button           -> look through it in this viewport, without changing
                              which camera renders; again to leave
   * Render button         -> make it the camera that renders
+  * Make Local            -> tie this viewport to the highlighted camera, whatever
+                             the render camera is; again to follow the render
+                             camera (Blender's own Local Camera setting)
   * Camera from View      -> new camera framed like this viewport, or a copy of
                              the camera you are looking through
   * Lock Camera to View   -> navigating this viewport moves the camera you are
@@ -18,6 +21,8 @@ mouse.
                              frame. Final renders are not affected
   * Lens Distortion       -> fold-out section with distortion settings for each
                              camera (camera_lens.py)
+  * Composition           -> fold-out section with guides, crop frames and safe
+                             areas over the camera frame (camera_guides.py)
 
 Cameras are sorted by name. Hidden ones are listed too, greyed out.
 """
@@ -29,15 +34,18 @@ from bpy.props import IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
 from .. import common
-from . import camera_lens
+from . import camera_guides, camera_lens
 
 OP_POPUP = "seiji.camera_list_popup"
 OP_LOOK = "seiji.camera_look_through"
 OP_RENDER_CAM = "seiji.camera_set_render"
 OP_FROM_VIEW = "seiji.camera_from_view"
 OP_LIMIT = "seiji.camera_limit_render"
+OP_LOCAL = "seiji.camera_make_local"
 
 SHORTCUTS = (("3D View", OP_POPUP),)
+
+LIST_ROWS = 7  # cameras shown at once, the rest scrolls
 
 
 def natural_key(name):
@@ -100,14 +108,52 @@ class SEIJI_OT_camera_look_through(bpy.types.Operator):
         space = context.space_data
         if viewed_camera(context) == ob:
             common.set_camera_view(context, False)
-            space.use_local_camera = False
+            if _made_local.get(space.as_pointer()) != ob.name:
+                space.use_local_camera = False
             return {'FINISHED'}
-        if ob == context.scene.camera:
+        if ob == context.scene.camera and not is_local(space, ob):
             space.use_local_camera = False
         else:
             space.use_local_camera = True
             space.camera = ob
         common.set_camera_view(context, True)
+        return {'FINISHED'}
+
+
+_made_local = {}  # viewport -> camera set with Make Local, kept when leaving the camera
+
+
+def is_local(space, ob):
+    return space.use_local_camera and space.camera == ob
+
+
+class SEIJI_OT_camera_make_local(bpy.types.Operator):
+    """Tie this viewport to the highlighted camera, whichever camera renders. Click again to follow the render camera"""
+    bl_idname = OP_LOCAL
+    bl_label = "Make Local Camera"
+    bl_options = {'INTERNAL'}
+
+    @classmethod
+    def poll(cls, context):
+        if context.space_data is None or context.space_data.type != 'VIEW_3D':
+            return False
+        active = context.view_layer.objects.active
+        if active is None or active.type != 'CAMERA':
+            cls.poll_message_set("Click a camera in the list first")
+            return False
+        return True
+
+    def execute(self, context):
+        space = context.space_data
+        ob = context.view_layer.objects.active
+        if is_local(space, ob):
+            space.use_local_camera = False
+            _made_local.pop(space.as_pointer(), None)
+        else:
+            space.use_local_camera = True
+            space.camera = ob
+            _made_local[space.as_pointer()] = ob.name
+        context.area.tag_redraw()
         return {'FINISHED'}
 
 
@@ -318,7 +364,7 @@ class VIEW3D_PT_seiji_cameras(bpy.types.Panel):
         if self.is_popover:
             layout.label(text=f"Cameras ({count})")
         if count:
-            rows = min(max(count, 3), 14)
+            rows = min(max(count, 3), LIST_ROWS)
             layout.template_list(
                 "VIEW3D_UL_seiji_cameras", "", scene, "objects",
                 context.window_manager, "seiji_camera_index", rows=rows, maxrows=rows)
@@ -328,6 +374,12 @@ class VIEW3D_PT_seiji_cameras(bpy.types.Panel):
         space = context.space_data
         if space is not None and space.type == 'VIEW_3D':
             col = layout.column(align=True)
+            active = context.view_layer.objects.active
+            picked = active is not None and active.type == 'CAMERA'
+            local = picked and is_local(space, active)
+            text = (f"Local Camera: {active.name}" if local
+                    else f"Make {active.name} Local" if picked else "Make Local Camera")
+            col.operator(OP_LOCAL, text=text, icon='PINNED' if local else 'UNPINNED', depress=local)
             col.operator(OP_FROM_VIEW, icon='ADD')
             row = col.row(align=True)
             row.active = space.lock_camera or viewed_camera(context) is not None
@@ -337,6 +389,7 @@ class VIEW3D_PT_seiji_cameras(bpy.types.Panel):
             col.operator(OP_LIMIT, icon='FULLSCREEN_ENTER',
                          depress=render.use_border and common.region_is_full_frame(render))
         if count:
+            camera_guides.draw(layout, context)
             camera_lens.draw(layout, context)
 
 
@@ -346,6 +399,7 @@ class VIEW3D_PT_seiji_cameras(bpy.types.Panel):
 
 classes = (
     SEIJI_OT_camera_look_through,
+    SEIJI_OT_camera_make_local,
     SEIJI_OT_camera_set_render,
     SEIJI_OT_camera_from_view,
     SEIJI_OT_camera_limit_render,
@@ -363,6 +417,7 @@ def register():
         bpy.utils.register_class(cls)
         _state["classes"].append(cls)
     camera_lens.register()
+    camera_guides.register()  # after the lens, to be drawn over it
 
     bpy.types.WindowManager.seiji_camera_index = IntProperty(
         name="Camera", description="Click to select, double-click to rename",
@@ -385,6 +440,7 @@ def unregister():
         del bpy.types.WindowManager.seiji_camera_index
         _state["props"] = False
 
+    camera_guides.unregister()
     camera_lens.unregister()
     for cls in reversed(_state["classes"]):
         bpy.utils.unregister_class(cls)
