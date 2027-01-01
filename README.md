@@ -17,7 +17,8 @@ Each tool can be switched off on its own, and every shortcut can be changed, in 
 | [Cursor Rotate](#cursor-rotate) | `Shift+Alt+R` | Rotate the selection around the 3D cursor, on the cursor's own axes |
 | [Cursor Aim](#cursor-aim) | `Shift+Right Click`, drag to aim | Place the 3D cursor on a surface and aim its Y axis |
 | [Slide to Vertex](#slide-to-vertex) | `Shift+Alt+V` (mesh Edit Mode) | Slide one selected vertex straight toward another |
-| [Render Panel](#render-panel) | `Ctrl+Shift+F12`, or sidebar (`N`) > **Render** | Render settings, quality presets, auto-named saves and a [render queue](#render-queue) in one panel |
+| [Render Panel](#render-panel) | `Ctrl+Shift+F12`, or sidebar (`N`) > **Render** | Render settings, quality presets and auto-named saves in one panel |
+| [Render Queue](#render-queue) | **Queue** buttons in the Render and Cameras panels | Render a list of shots one after another in the background, even with Blender closed |
 | [Camera List](#camera-list) | `Shift+Alt+C`, or sidebar (`N`) > **Cameras** | Every camera in one list to select, look through or set for rendering, with [composition guides](#composition) and [lens distortion](#lens-distortion) |
 | [Offset Animation](#offset-animation) | `Shift+Alt+O`, or the button after Proportional Editing | Move an object together with its whole animation |
 | [Graph Window](#graph-window) | `Shift+Alt+F`, or the button in the Outliner header | Curves of the selected objects in their own Graph Editor window |
@@ -104,7 +105,7 @@ Mirror modifier clipping is respected.
 
 `F12` is unchanged and still renders without saving.
 
-#### Render Queue
+### Render Queue
 
 **Queue Image** and **Queue Animation** add the shot to a separate window that renders a list of shots one after another. It keeps going when Blender is closed, and nothing renders until you press **Start**.
 
