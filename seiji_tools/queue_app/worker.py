@@ -321,11 +321,77 @@ def render(request):
         say(file=newest, thumb=thumbnails.make_from_video(newest))
 
 
+# ---------------------------------------------------------------------------
+# MP4 preview
+# ---------------------------------------------------------------------------
+
+def make_mp4(request):
+    """Turn the finished frames into an MP4 beside their folder, looking like the frames do."""
+    source = bpy.data.scenes.get(request["scene"])
+    if source is None:
+        raise Hopeless(f"The scene {request['scene']} is not in the file")
+    step = max(1, request["step"])
+    source.render.filepath = request["output"]
+    files = [bpy.path.abspath(source.render.frame_path(frame=f)) for f in range(request["start"], request["end"] + 1, step)]
+    files = [f for f in files if os.path.exists(f)]
+    if not files:
+        raise Hopeless("The frames are not there any more")
+    linear = source.render.image_settings.file_format in {'OPEN_EXR', 'OPEN_EXR_MULTILAYER', 'HDR'}
+
+    scene = bpy.data.scenes.new("seiji_queue_mp4")
+    render = scene.render
+    strips = scene.sequence_editor_create().strips
+    strip = strips.new_image("frames", files[0], 1, 1, fit_method='STRETCH')
+    width, height = strip.elements[0].orig_width, strip.elements[0].orig_height
+    for path in files[1:]:
+        strip.elements.append(os.path.basename(path))
+    strip.frame_final_duration = len(files)
+    # H.264 needs even sides.
+    render.resolution_x, render.resolution_y = max(2, width // 2 * 2), max(2, height // 2 * 2)
+    render.resolution_percentage = 100
+    strip.transform.scale_x, strip.transform.scale_y = render.resolution_x / width, render.resolution_y / height
+    scene.frame_start, scene.frame_end = 1, len(files)
+    render.fps, render.fps_base = source.render.fps, source.render.fps_base * step  # real speed with skipped frames
+    render.use_sequencer, render.use_compositing = True, False
+    scene.display_settings.display_device = source.display_settings.display_device
+    view = scene.view_settings
+    if linear:  # these frames have no look yet
+        for name in ("view_transform", "look", "exposure", "gamma"):
+            try:
+                setattr(view, name, getattr(source.view_settings, name))
+            except TypeError:
+                pass
+    else:
+        view.view_transform = 'Standard'
+    render.image_settings.media_type = 'VIDEO'
+    render.image_settings.file_format = 'FFMPEG'
+    ffmpeg = render.ffmpeg
+    ffmpeg.format, ffmpeg.codec = 'MPEG4', 'H264'
+    ffmpeg.constant_rate_factor, ffmpeg.ffmpeg_preset = 'HIGH', 'GOOD'
+    ffmpeg.audio_codec = 'NONE'
+
+    folder = os.path.dirname(files[0])
+    final = folder + ".mp4" if request["own_folder"] else os.path.join(
+        folder, (os.path.basename(request["output"]).replace("#", "").strip("_-. ") or "preview") + ".mp4")
+    part = final[:-4] + ".part.mp4"
+    render.filepath = part
+
+    def on_write(sc, *_):
+        say(part=sc.frame_current / len(files))
+
+    bpy.app.handlers.render_write.append(on_write)
+    bpy.ops.render.render(animation=True, scene=scene.name)
+    if not os.path.exists(part) or os.path.getsize(part) < 100:
+        raise RuntimeError("Blender finished without saving the MP4")
+    os.replace(part, final)
+    say(mp4=final)
+
+
 def main():
     with open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8") as file:
         request = json.load(file)
     try:
-        read(request) if request["task"] == "read" else render(request)
+        {"read": read, "render": render, "mp4": make_mp4}[request["task"]](request)
     except Hopeless as ex:
         say(error=str(ex), hopeless=True)
         code = 3

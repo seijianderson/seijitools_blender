@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Cursor Scale
 
-Ctrl+Alt+S scales the selection from the 3D cursor, in Object Mode and mesh
+Shift+Alt+S scales the selection from the 3D cursor, in Object Mode and mesh
 Edit Mode, whatever the pivot point is set to. It is the normal Blender scale
 from there on: X/Y/Z to constrain, type a number, Esc to cancel.
 
-Over the 3D viewport this takes the key from File > Save Incremental, which
-keeps it everywhere else.
+In mesh Edit Mode this takes the key from Mesh > Transform > To Sphere, which
+stays in the menu.
 """
 
 import bpy
@@ -62,7 +62,7 @@ def register():
     if kc:
         for name in ("Object Mode", "Mesh"):
             km = kc.keymaps.new(name=name, space_type='EMPTY')
-            kmi = km.keymap_items.new(OP_SCALE, 'S', 'PRESS', ctrl=True, alt=True)
+            kmi = km.keymap_items.new(OP_SCALE, 'S', 'PRESS', shift=True, alt=True)
             _keymaps.append((km, kmi))
 
 

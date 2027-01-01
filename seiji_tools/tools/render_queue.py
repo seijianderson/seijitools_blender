@@ -4,6 +4,7 @@
 Queue Image / Queue Animation save a snapshot of the file as it is now and hand
 it to the Render Queue, a separate small program (queue_app/) that renders its
 list in background Blenders. It keeps going when this Blender is closed.
+Queue Shots does so for every camera that is starred in the Cameras panel.
 
 The program is copied out of the add-on before it is started, so updating the
 add-on never pulls files away from a running queue.
@@ -26,6 +27,7 @@ from bpy.props import BoolProperty
 
 OP_ADD = "seiji.queue_add"
 OP_OPEN = "seiji.queue_open"
+OP_SHOTS = "seiji.queue_shots"
 
 SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "queue_app")
 WINDOWS = sys.platform == "win32"
@@ -233,9 +235,9 @@ def _send(root, data):
     os.replace(temp, os.path.join(inbox, name + ".json"))
 
 
-def make_job(context, animation):
+def make_job(context, animation, frames=None):
     """Snapshot of the scene as it is now, and what to render of it."""
-    from . import render_panel
+    from . import camera_range, render_panel
     scene = context.scene
     render = scene.render
     values = render_panel.current_values(scene)
@@ -249,11 +251,12 @@ def make_job(context, animation):
         shutil.rmtree(folder, ignore_errors=True)
         raise
     frame = scene.frame_current
+    first, last = frames or camera_range.render_range(scene)
     return {
         "id": job_id, "blend": snapshot, "source": bpy.data.filepath, "mode": "anim" if animation else "still",
         "name": os.path.splitext(os.path.basename(bpy.data.filepath))[0],
         "scene": scene.name, "camera": scene.camera.name,
-        "start": scene.frame_start if animation else frame, "end": scene.frame_end if animation else frame,
+        "start": first if animation else frame, "end": last if animation else frame,
         "step": scene.frame_step, "size": [render.resolution_x, render.resolution_y],
         "percent": render.resolution_percentage, "engine": render.engine,
         "samples": values.get("samples", values.get("eevee", 0)),
@@ -266,6 +269,26 @@ def make_job(context, animation):
         # Drivers and scripts run in the queue if they run here.
         "trusted": bool(context.preferences.filepaths.use_scripts_auto_execute or not bpy.app.autoexec_fail),
     }
+
+
+def make_shot_jobs(context):
+    """One job per starred camera, with its own range or else the timeline's."""
+    from . import camera_range
+    scene = context.scene
+    jobs = []
+    try:
+        for ob in camera_range.shots(scene):
+            with camera_range.borrowed_camera(scene, ob):
+                job = make_job(context, True, camera_range.stored(ob) or camera_range.timeline(scene))
+            if not job["auto"]:  # a fixed output path would be the same for all of them
+                folder, name = os.path.split(job["filepath"])
+                job["filepath"] = os.path.join(folder, f"{bpy.path.clean_name(ob.name)}_{name}")
+            jobs.append(job)
+    except (OSError, RuntimeError):
+        for job in jobs:
+            shutil.rmtree(os.path.dirname(job["blend"]), ignore_errors=True)
+        raise
+    return jobs
 
 
 _count = {"stamp": None, "text": ""}
@@ -338,6 +361,55 @@ class SEIJI_OT_queue_add(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class SEIJI_OT_queue_shots(bpy.types.Operator):
+    """Queue the animation of every starred camera"""
+    bl_idname = OP_SHOTS
+    bl_label = "Queue Shots"
+
+    @classmethod
+    def description(cls, context, _properties):
+        from . import camera_range
+        scene = context.scene
+        lines = []
+        for ob in camera_range.shots(scene):
+            frames = camera_range.stored(ob)
+            lines.append(f"{ob.name}: {camera_range.text(frames or camera_range.timeline(scene))}"
+                         + ("" if frames else " (timeline, no range stored)"))
+        return "Queue the animation of every starred camera, as the file is now:\n" + "\n".join(lines)
+
+    @classmethod
+    def poll(cls, context):
+        if not bpy.data.filepath:
+            cls.poll_message_set("Save the .blend first")
+            return False
+        return True
+
+    def execute(self, context):
+        context.window.cursor_set('WAIT')
+        try:
+            jobs = make_shot_jobs(context)
+            if not jobs:
+                self.report({'WARNING'}, "No camera is starred as a shot")
+                return {'CANCELLED'}
+            shared = _common(context)
+            for job in jobs:
+                _send(queue_folder(), {**shared, "job": job})
+            info, started = ensure_server()
+        except (OSError, RuntimeError) as ex:
+            self.report({'ERROR'}, f"Could not add to the queue: {str(ex).strip()}")
+            return {'CANCELLED'}
+        finally:
+            context.window.cursor_set('DEFAULT')
+        if info is None:
+            self.report({'WARNING'}, "Added, but the render queue did not start. Try Open Queue")
+            return {'FINISHED'}
+        if started:
+            open_page(info)
+        self.report({'INFO'}, f"Queued {len(jobs)} shot{'' if len(jobs) == 1 else 's'}: "
+                              + ", ".join(job["camera"] for job in jobs))
+        return {'FINISHED'}
+
+
 class SEIJI_OT_queue_open(bpy.types.Operator):
     """Open the render queue: start, pause and reorder jobs, or add other .blend files"""
     bl_idname = OP_OPEN
@@ -357,10 +429,20 @@ class SEIJI_OT_queue_open(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw(layout):
+def draw_shots(layout, scene):
+    """Only when there are starred cameras."""
+    from . import camera_range
+    if hasattr(bpy.types.Object, "seiji_shot"):
+        count = len(camera_range.shots(scene))
+        if count:
+            layout.operator(OP_SHOTS, text=f"Queue Shots ({count})", icon='SOLO_ON')
+
+
+def draw(layout, scene):
     row = layout.row(align=True)
     row.operator(OP_ADD, text="Queue Image", icon='ADD').animation = False
     row.operator(OP_ADD, text="Queue Animation", icon='ADD').animation = True
+    draw_shots(layout, scene)
     layout.operator(OP_OPEN, text="Open Queue" + waiting_text(), icon='PRESET')
 
 
@@ -368,7 +450,7 @@ def draw(layout):
 # Registration, called by render_panel
 # ---------------------------------------------------------------------------
 
-classes = (SEIJI_OT_queue_add, SEIJI_OT_queue_open)
+classes = (SEIJI_OT_queue_add, SEIJI_OT_queue_shots, SEIJI_OT_queue_open)
 _registered = []
 
 

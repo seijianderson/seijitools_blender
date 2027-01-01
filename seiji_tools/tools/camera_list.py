@@ -5,11 +5,16 @@ Every camera in the scene in one short list, wherever it sits in the
 Outliner: 3D View sidebar (N) > Cameras, or Shift+Alt+C to pop it up at the
 mouse.
 
+  * Star                  -> mark the camera as a shot; Queue Shots adds all
+                             marked ones to the render queue
   * Click a name          -> select that camera
   * Double-click a name   -> rename it
   * View button           -> look through it in this viewport, without changing
                              which camera renders; again to leave
   * Render button         -> make it the camera that renders
+  * Store Range           -> keep a frame range on the highlighted camera. The
+                             timeline is set to it whenever that camera becomes
+                             the render camera (camera_range.py)
   * Make Local            -> tie this viewport to the highlighted camera, whatever
                              the render camera is; again to follow the render
                              camera (Blender's own Local Camera setting)
@@ -34,7 +39,7 @@ from bpy.props import IntProperty, StringProperty
 from mathutils import Matrix, Vector
 
 from .. import common
-from . import camera_guides, camera_lens
+from . import camera_guides, camera_lens, camera_range, render_queue
 
 OP_POPUP = "seiji.camera_list_popup"
 OP_LOOK = "seiji.camera_look_through"
@@ -170,8 +175,9 @@ class SEIJI_OT_camera_set_render(bpy.types.Operator):
         if ob is None:
             return {'CANCELLED'}
         context.scene.camera = ob
+        camera_range.apply_to(context.scene)  # here, so that undo takes back both
         for area in context.screen.areas:
-            if area.type in {'VIEW_3D', 'OUTLINER', 'PROPERTIES'}:
+            if area.type in {'VIEW_3D', 'OUTLINER', 'PROPERTIES', 'DOPESHEET_EDITOR', 'GRAPH_EDITOR'}:
                 area.tag_redraw()
         return {'FINISHED'}
 
@@ -310,6 +316,10 @@ class SEIJI_OT_camera_list_popup(bpy.types.Operator):
 class VIEW3D_UL_seiji_cameras(bpy.types.UIList):
     def draw_item(self, context, layout, _data, ob, _icon, _active_data, _active_prop, _index):
         row = layout.row(align=True)
+        star = row.row(align=True)
+        star.enabled = ob.is_editable
+        star.active = ob.seiji_shot
+        star.prop(ob, "seiji_shot", text="", icon='SOLO_ON' if ob.seiji_shot else 'SOLO_OFF', emboss=False)
         name = row.row(align=True)
         name.active = ob.visible_get()
         name.prop(ob, "name", text="", emboss=False, icon='OUTLINER_OB_CAMERA')
@@ -318,7 +328,12 @@ class VIEW3D_UL_seiji_cameras(bpy.types.UIList):
         lens.alignment = 'RIGHT'
         lens.active = False
         cam = ob.data
-        lens.label(text=f"{cam.lens:.0f} mm" if cam.type == 'PERSP' else cam.type.title())
+        frames = camera_range.stored(ob)
+        size = f"{cam.lens:.0f} mm" if cam.type == 'PERSP' else cam.type.title()
+        wide = context.region is not None and context.region.width > 330 * context.preferences.system.ui_scale
+        if frames:
+            size = f"{camera_range.text(frames)}   {size}" if wide else camera_range.text(frames)
+        lens.label(text=size)
 
         row.operator(OP_LOOK, text="", icon='VIEW_CAMERA',
                      depress=viewed_camera(context) == ob).camera = ob.name
@@ -372,10 +387,14 @@ class VIEW3D_PT_seiji_cameras(bpy.types.Panel):
             layout.label(text="No cameras in this scene", icon='INFO')
 
         space = context.space_data
+        active = context.view_layer.objects.active
+        picked = active is not None and active.type == 'CAMERA'
+        if picked:
+            camera_range.draw(layout, context, active)
+        if hasattr(bpy.types, "SEIJI_OT_queue_shots"):
+            render_queue.draw_shots(layout, scene)
         if space is not None and space.type == 'VIEW_3D':
             col = layout.column(align=True)
-            active = context.view_layer.objects.active
-            picked = active is not None and active.type == 'CAMERA'
             local = picked and is_local(space, active)
             text = (f"Local Camera: {active.name}" if local
                     else f"Make {active.name} Local" if picked else "Make Local Camera")
@@ -416,6 +435,7 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
         _state["classes"].append(cls)
+    camera_range.register()
     camera_lens.register()
     camera_guides.register()  # after the lens, to be drawn over it
 
@@ -442,6 +462,7 @@ def unregister():
 
     camera_guides.unregister()
     camera_lens.unregister()
+    camera_range.unregister()
     for cls in reversed(_state["classes"]):
         bpy.utils.unregister_class(cls)
     _state["classes"].clear()

@@ -40,6 +40,20 @@ main { padding: 16px 20px 40px; max-width: 1100px; margin: 0 auto; }
 .waiting .grab { cursor: grab; }
 .name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
 .name span { color: var(--soft); font-weight: 400; }
+.name { display: flex; gap: 7px; align-items: baseline; cursor: pointer; }
+.arrow { flex: none; width: 20px; height: 20px; padding: 0; border: 0; background: none; align-self: center; display: grid; place-items: center; }
+.arrow::before { content: ""; border: solid var(--soft); border-width: 0 2px 2px 0; width: 7px; height: 7px; transform: translateY(-2px) rotate(45deg); }
+.folded .arrow::before { transform: translateX(-2px) rotate(-45deg); }
+.name:hover .arrow::before { border-color: var(--text); }
+.job.folded { grid-template-columns: 62px minmax(0, 1fr); padding: 7px 12px; align-items: center; margin-bottom: 5px; }
+.folded .thumb { width: 62px; font-size: 0; }
+.folded .line { display: flex; flex-wrap: wrap; gap: 1px 18px; align-items: baseline; }
+.folded .name { font-size: 14px; }
+.folded .state { margin: 0; }
+.folded .strip { height: 5px; margin-top: 5px; }
+.tools { display: flex; justify-content: flex-end; margin-bottom: 8px; min-height: 4px; }
+button.quiet { background: none; border-color: transparent; color: var(--soft); padding: 2px 8px; font-size: 13px; }
+button.quiet:hover { color: var(--text); background: var(--raised); }
 .facts { color: var(--soft); display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .facts b { font: 13px var(--mono); color: var(--text); font-weight: 400; }
 .state { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
@@ -59,7 +73,7 @@ main { padding: 16px 20px 40px; max-width: 1100px; margin: 0 auto; }
 .edit input, .edit select { background: #15171a; border: 1px solid var(--line); border-radius: 5px; padding: 3px 7px; }
 .edit input { width: 84px; font-family: var(--mono); font-size: 13px; }
 .edit.custom { gap: 8px 14px; padding: 9px 11px; background: #1a1d20; border-radius: 6px; }
-.edit.custom input[type=checkbox] { width: auto; accent-color: var(--lit); }
+.edit input[type=checkbox] { width: auto; accent-color: var(--lit); }
 .edit label { display: flex; gap: 6px; align-items: center; }
 
 #empty { text-align: center; color: var(--soft); padding: 80px 20px; max-width: 460px; margin: 0 auto; }
@@ -92,6 +106,7 @@ dialog form { display: flex; justify-content: flex-end; }
   </div>
 </header>
 <main>
+  <div class="tools"><button id="foldall" class="quiet" hidden>Collapse All</button></div>
   <div id="list"></div>
   <div id="empty" hidden><h2>Nothing queued</h2>
     <p>In Blender, open the Render panel and click Queue Image or Queue Animation. You can also add .blend files here.</p></div>
@@ -213,6 +228,20 @@ function editRow(job) {
   return row.childNodes.length ? row : null;
 }
 
+function mp4Row(job) {
+  if (!job.can_mp4 || !job.engine) return null;
+  if (job.status === "done") {
+    const say = (kind, text) => el("div", { className: kind }, text);
+    if (job.mp4_state === "wanted") return say("facts", "MP4 preview: starting");
+    if (job.mp4_state === "making") return say("facts", `MP4 preview: ${Math.round((job.mp4_part || 0) * 100)}%`);
+    if (job.mp4_state === "failed") return say("warning", "MP4 preview failed: " + job.mp4_error);
+    return null;
+  }
+  const box = el("input", { type: "checkbox", checked: job.mp4 });
+  box.onchange = () => act("mp4", { id: job.id, on: box.checked });
+  return el("div", { className: "edit" }, el("label", { className: "check", title: "When the shot is done, make an MP4 of its frames, next to their folder. New shots start with your last choice" }, box, "MP4 preview when done"));
+}
+
 let proportional = true;
 function settingsRow(job) {
   const row = el("div", { className: "edit custom" }), now = job.settings;
@@ -249,7 +278,10 @@ function buttons(job, index) {
     add("↑", () => act("move", { id: job.id, index: index - 1 }), "Move up", index === 0);
     add("↓", () => act("move", { id: job.id, index: index + 1 }), "Move down", index === state.jobs.length - 1);
   }
+  if (job.mp4_state === "done") add("Play MP4", () => act("play", { id: job.id }));
   if (job.has_output) add("Open Folder", () => act("open", { id: job.id }));
+  if (job.status === "done" && job.can_mp4 && (!job.mp4_state || job.mp4_state === "failed"))
+    add(job.mp4_state ? "Try MP4 Again" : "Make MP4", () => act("mp4", { id: job.id, on: true }), "Make an MP4 of the frames, next to their folder");
   if (job.status === "failed" || job.status === "cancelled") add(job.finished ? "Continue" : "Try Again", () => act("retry", { id: job.id }));
   if (job.status === "done") add("Render Again", () => again("retry", job), "Render the same snapshot again, into a new folder");
   if (["done", "failed", "cancelled", "waiting"].includes(job.status) && job.engine)
@@ -260,6 +292,20 @@ function buttons(job, index) {
   if (job.status === "rendering") add("Cancel", () => act("cancel", { id: job.id }), "Cancel this job and go on to the next");
   else add("Remove", () => act("remove", { id: job.id }), "Remove from the list. Rendered images are kept");
   return box;
+}
+
+// Folded shots: what new ones start as, and the ones that differ from it. Only this window cares.
+let folds = { all: false, other: [] };
+try { folds = { ...folds, ...JSON.parse(localStorage.getItem("folds") || "{}") }; } catch { /* starts unfolded */ }
+const isFolded = id => folds.all !== folds.other.includes(id);
+function saveFolds() {
+  folds.other = folds.other.filter(id => state.jobs.some(j => j.id === id));
+  try { localStorage.setItem("folds", JSON.stringify(folds)); } catch { /* lasts until the window is closed */ }
+  draw();
+}
+function fold(id) {
+  folds.other = folds.other.includes(id) ? folds.other.filter(o => o !== id) : [...folds.other, id];
+  saveFolds();
 }
 
 async function again(action, job) {
@@ -275,6 +321,7 @@ async function showLog(job) {
 }
 
 function row(job, index) {
+  const folded = isFolded(job.id);
   const samples = job.samples && job.engine !== "BLENDER_WORKBENCH" ? plural(job.samples, "sample") : null;
   const facts = el("div", { className: "facts" });
   if (job.engine) {
@@ -286,15 +333,24 @@ function row(job, index) {
   const picture = job.thumb
     ? el("img", { className: "thumb", alt: "Latest frame", src: `/thumb/${job.id}?${job.thumb}`, draggable: false })
     : el("div", { className: "thumb none" }, job.mode === "still" ? "Image" : "Animation");
-  const node = el("section", { className: "job " + job.status, title: "" },
+  const arrow = el("button", { className: "arrow", "aria-label": "Details of " + job.name, "aria-expanded": String(!folded),
+    title: folded ? "Expand" : "Collapse", onclick: e => { e.stopPropagation(); fold(job.id); } });
+  const name = el("div", { className: "name", title: job.source, onclick: () => fold(job.id) }, arrow, el("div", {}, job.name, el("span", {}, job.camera ? "  " + job.camera : "")));
+  const busy = job.mp4_state === "making" || job.mp4_state === "wanted";
+  const node = folded ? el("section", { className: "job folded " + job.status, title: "" },
     el("div", { className: "grab" }, picture),
-    el("div", {}, el("div", { className: "name", title: job.source }, job.name, el("span", {}, job.camera ? "  " + job.camera : "")),
+    el("div", {}, el("div", { className: "line" }, name, facts, stateLine(job), busy ? mp4Row(job) : null,
+      job.warning || job.restarts || job.mp4_state === "failed" ? el("span", { className: "warning" }, "Has a message") : null),
+      job.status === "rendering" ? strip(job) : null),
+    null) : el("section", { className: "job " + job.status, title: "" },
+    el("div", { className: "grab" }, picture),
+    el("div", {}, name,
       facts, stateLine(job),
       job.status === "failed" ? el("div", { className: "error" }, job.error)
         : job.restarts ? el("div", { className: "warning" }, `Restarted ${job.restarts === 1 ? "once" : job.restarts + " times"}. Last reason: ${job.error}`) : null,
       job.warning ? el("div", { className: "warning" }, job.warning) : null,
       job.newer && job.status !== "rendering" && job.status !== "reading" ? el("div", { className: "fresh" }, "The file has been saved since this snapshot") : null,
-      job.status === "reading" || (job.status === "waiting" && !job.finished) ? null : strip(job), editRow(job)),
+      job.status === "reading" || (job.status === "waiting" && !job.finished) ? null : strip(job), editRow(job), mp4Row(job)),
     buttons(job, index));
   node.dataset.id = job.id;
   const grab = node.querySelector(".grab");
@@ -334,11 +390,14 @@ function draw() {
   $("add").hidden = !state.can_add;
   $("clear").disabled = !jobs.some(j => j.status === "done" || j.status === "cancelled");
   $("empty").hidden = jobs.length > 0;
+  const open = jobs.some(j => !isFolded(j.id));
+  $("foldall").textContent = open ? "Collapse All" : "Expand All";
+  $("foldall").hidden = !jobs.length;
   if (document.activeElement !== $("stuck")) $("stuck").value = state.stuck_minutes;
 
   for (const node of [...list.children]) if (!jobs.some(j => j.id === node.dataset.id)) { node.remove(); drawn.delete(node.dataset.id); }
   jobs.forEach((job, index) => {
-    const key = JSON.stringify([job, index, jobs.length, state.paused, state.presets]);
+    const key = JSON.stringify([job, index, jobs.length, state.paused, state.presets, isFolded(job.id)]);
     let node = list.querySelector(`[data-id="${job.id}"]`);
     const busy = node && (node.contains(document.activeElement) && (document.activeElement.tagName === "SELECT" || document.activeElement.dataset.typing) || dragged);
     if (!node || (drawn.get(job.id) !== key && !busy)) {
@@ -369,6 +428,7 @@ async function refresh() {
 $("start").onclick = () => act("start");
 $("pause").onclick = () => act("pause");
 $("stop").onclick = () => act("stop");
+$("foldall").onclick = () => { folds = { all: state.jobs.some(j => !isFolded(j.id)), other: [] }; saveFolds(); };
 $("clear").onclick = () => act("clear");
 $("stuck").onchange = e => act("settings", { stuck_minutes: +e.target.value });
 $("quit").onclick = async () => {

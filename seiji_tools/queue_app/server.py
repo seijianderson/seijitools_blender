@@ -108,6 +108,14 @@ def show_in_folder(path):
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder])
 
 
+def open_file(path):
+    """In whatever plays it on this computer."""
+    if WINDOWS:
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
+
+
 def ask_for_files():
     """The system's file picker. None when there is none to show."""
     if not WINDOWS:
@@ -264,6 +272,10 @@ def frame_count(job):
     return max(0, (job["end"] - job["start"]) // max(1, job["step"]) + 1)
 
 
+def can_have_mp4(job):
+    return job["mode"] == "anim" and not job["movie"]
+
+
 def frames_done(job):
     if job["mode"] == "still":
         return 1 if job["status"] == "done" else 0
@@ -284,11 +296,12 @@ class Queue:
         os.makedirs(os.path.join(root, "jobs"), exist_ok=True)
         self.lock = threading.RLock()
         self.jobs = []
-        self.settings = {"stuck_minutes": 30, "binary": "", "presets": {}, "devices": None}
+        self.settings = {"stuck_minutes": 30, "binary": "", "presets": {}, "devices": None, "mp4": True}
         self.running = False
         self.paused = False
         self.render = None      # Run of the job being rendered
         self.reading = None     # Run of the file being read
+        self.encoding = None    # Run of the MP4 being made
         self.last_seen = time.monotonic()  # last request from a page
         self.changed = True
         self.fresh = {}         # job id -> when we looked at the .blend, was it newer
@@ -303,9 +316,16 @@ class Queue:
                 data = json.load(file)
         except (OSError, ValueError):
             return
-        # new_job fills in what an older version did not know about
-        self.jobs = [self.new_job(**j) for j in data.get("jobs", ()) if j.get("status") in STATUSES]
         self.settings.update(data.get("settings", {}))
+        for values in data.get("jobs", ()):
+            if values.get("status") not in STATUSES:
+                continue
+            job = self.new_job(**values)  # fills in what an older version did not know about
+            if "mp4" not in values and job["status"] != "done":
+                job["mp4"] = self.settings["mp4"] and can_have_mp4(job)
+            if job["mp4_state"] == "making":
+                job["mp4_state"] = "wanted"
+            self.jobs.append(job)
         for job in self.jobs:
             if job["status"] == "rendering":  # cut off by a restart
                 job.update(status="waiting", attempts=0)
@@ -328,7 +348,7 @@ class Queue:
                "source": "", "blend": "", "scene": "", "camera": "", "start": 1, "end": 1,
                "step": 1, "size": [0, 0], "percent": 100, "engine": "", "samples": 0,
                "movie": False, "auto": True, "folder": "", "base": "", "filepath": "",
-               "noise": None, "denoiser": None, "custom": None, "output": "", "file": "", "quality": "", "done": [], "attempts": 0, "restarts": 0,
+               "noise": None, "denoiser": None, "custom": None, "mp4": False, "mp4_state": "", "mp4_file": "", "mp4_error": "", "output": "", "file": "", "quality": "", "done": [], "attempts": 0, "restarts": 0,
                "error": "", "warning": "", "elapsed": 0.0, "pace": 0.0, "thumb": 0,
                "binary": "", "trusted": False, "devices": None, "updating": False, "added": time.time()}
         job.update(values)
@@ -350,7 +370,9 @@ class Queue:
                     if data.get(key):
                         self.settings[key] = data[key]
                 if data.get("job"):
-                    self.jobs.append(self.new_job(**data["job"]))
+                    job = self.new_job(**data["job"])
+                    job["mp4"] = self.settings["mp4"] and can_have_mp4(job)
+                    self.jobs.append(job)
                 self.changed = True
 
     def add_files(self, paths):
@@ -434,9 +456,28 @@ class Queue:
                 self.paused = False
                 run.end("cancelled")
 
+    def _drop_mp4(self, job, then=""):
+        if self.encoding and self.encoding.job is job:
+            self.encoding.end(then)
+        job.update(mp4_state=then, mp4_error="")
+
+    def set_mp4(self, job, on):
+        """An MP4 of the frames, made when the shot is done. New shots start with the last choice."""
+        with self.lock:
+            if not can_have_mp4(job):
+                raise ValueError("Only image sequences can have an MP4 preview")
+            job["mp4"] = self.settings["mp4"] = bool(on)
+            if not on and job["mp4_state"] in ("wanted", "making", "failed"):
+                self._drop_mp4(job)
+            elif on and job["status"] == "done" and job["mp4_state"] in ("", "failed", "done"):
+                job.update(mp4_state="wanted", mp4_error="")
+            self.changed = True
+
     def remove(self, job):
         self.cancel(job)
-        run = next((r for r in (self.render, self.reading) if r and r.job is job), None)
+        with self.lock:
+            self._drop_mp4(job)
+        run = next((r for r in (self.render, self.reading, self.encoding) if r and r.job is job), None)
         if run:
             run.over.wait(10)
         with self.lock:
@@ -449,6 +490,7 @@ class Queue:
         with self.lock:
             if job["status"] not in ("done", "failed", "cancelled"):
                 return
+            self._drop_mp4(job)
             if job["status"] == "done":  # again from the start, under a new name
                 job.update(done=[], output="", file="", elapsed=0.0)
             job.update(status="waiting" if job["blend"] else "reading",
@@ -475,6 +517,7 @@ class Queue:
             self.fresh.pop(job["id"], None)
             if not self.newer(job):
                 raise ValueError("The .blend has not been saved since this shot was queued. Save it in Blender first")
+            self._drop_mp4(job)
             job.update(status="reading", updating=True, done=[], output="", file="", elapsed=0.0, pace=0.0,
                        thumb=0, error="", warning="", attempts=0, restarts=0)
             self.changed = True
@@ -524,6 +567,10 @@ class Queue:
                 item["ranges"] = as_ranges(job["done"], max(1, job["step"])) if job["mode"] == "anim" else []
                 item["elapsed"] = job["elapsed"]
                 item["has_output"] = bool(job["file"])
+                item["can_mp4"] = can_have_mp4(job)
+                item.update({k: job[k] for k in ("mp4", "mp4_state", "mp4_error")})
+                if self.encoding and self.encoding.job is job:
+                    item["mp4_part"] = self.encoding.part
                 item["newer"] = self.newer(job)
                 run = self.render
                 if run and run.job is job:
@@ -546,11 +593,11 @@ class Queue:
                     self._advance()
                     if self.changed:
                         self.save()
-                    want_awake = self.render is not None and not self.paused
+                    want_awake = (self.render is not None and not self.paused) or self.encoding is not None
                 if want_awake != awake:
                     keep_awake(want_awake)
                     awake = want_awake
-                if (not self.running and not self.render and not self.reading
+                if (not self.running and not self.render and not self.reading and not self.encoding
                         and time.monotonic() - self.last_seen > IDLE_QUIT):
                     self.quit.set()
             except Exception:
@@ -558,9 +605,9 @@ class Queue:
                 traceback.print_exc()
                 time.sleep(1)
             self.quit.wait(0.25)
-        for run in (self.render, self.reading):
+        for run, status in ((self.render, "waiting"), (self.reading, "reading"), (self.encoding, "wanted")):
             if run:
-                run.end("waiting" if run is self.render else "reading")
+                run.end(status)
                 run.over.wait(10)
         self.save()
 
@@ -571,6 +618,16 @@ class Queue:
             job = next((j for j in self.jobs if j["status"] == "reading"), None)
             if job:
                 self.reading = Run(self, job, "read")
+        # Beside the next render: it is quick and mostly uses the processor.
+        if self.encoding:
+            if self.encoding.over.is_set():
+                self.encoding = None
+            else:
+                self.encoding.check_stuck(self.settings["stuck_minutes"])
+        if self.encoding is None:
+            job = next((j for j in self.jobs if j["mp4_state"] == "wanted" and j["status"] == "done"), None)
+            if job:
+                self.encoding = Run(self, job, "mp4")
         if self.render:
             if self.render.over.is_set():
                 self.render = None
@@ -615,6 +672,8 @@ class Run:
                 job["output"] = next_output(job)
             if job["movie"]:
                 job["done"] = []  # a video cannot be continued
+        elif task == "mp4":
+            job.update(mp4_state="making", mp4_error="", mp4_file="")
         queue.changed = True
         try:
             self._launch(folder)
@@ -636,11 +695,14 @@ class Run:
             blend = job["blend"]
             request.update({k: job[k] for k in ("scene", "mode", "start", "end", "step", "output",
                                                 "done", "devices", "source")})
+        if self.task == "render":
             request["quality_values"] = self.queue.settings["presets"].get(job["quality"])
             request["custom"] = job["custom"] if job["quality"] == "custom" else None
             os.makedirs(os.path.dirname(job["output"]), exist_ok=True)
             link_cache(job["source"], folder)
-        path = os.path.join(folder, "request.json")
+        elif self.task == "mp4":
+            request["own_folder"] = job["auto"]
+        path = os.path.join(folder, "request.json" if self.task != "mp4" else "request_mp4.json")
         write_json(path, request)
         if not os.path.isfile(blend):
             raise FileNotFoundError(2, "the .blend file is gone")
@@ -695,10 +757,14 @@ class Run:
             self.frame_started = time.monotonic()
             self.frozen = 0.0
             self.queue.changed = True
+        if message.get("mp4"):
+            job["mp4_file"] = message["mp4"]
         if message.get("file"):
             job["file"] = message["file"]
         if message.get("thumb"):
             job["thumb"] += 1
+        if "part" in message:
+            self.part = message["part"]
         if "warning" in message:
             job["warning"] = message["warning"]
         if "info" in message:
@@ -706,14 +772,34 @@ class Run:
             if job["updating"]:  # what was set up in the queue stays
                 info = {k: v for k, v in info.items() if k not in ("start", "end", "step", "name", "source")}
             job.update(info)
+            if not job["updating"]:
+                job["mp4"] = self.queue.settings["mp4"] and can_have_mp4(job)
             job["blend"] = os.path.join(self.queue.folder(job), "scene.blend")
         if "error" in message:
             self.error, self.hopeless = message["error"], message.get("hopeless", False)
         if "finished" in message:
             self.finished = True
 
+    def _finish_mp4(self, code):
+        job = self.job
+        if self.finished:
+            job["mp4_state"] = "done"
+        elif self.verdict is not None:
+            job["mp4_state"] = self.verdict
+        else:
+            job.update(mp4_state="failed", mp4_error=self.error or self._reason(code))
+        self.log.write(f"===== mp4 {job['mp4_state']}, exit code {code} {job['mp4_error']}\n")
+        self.log.close()
+        self.queue.changed = True
+        self.over.set()
+
     def _finish(self, code):
         job = self.job
+        if self.task == "mp4":
+            self._finish_mp4(code)
+            return
+        if self.task == "render" and self.finished and job["mp4"] and can_have_mp4(job):
+            job["mp4_state"] = "wanted"
         job["elapsed"] += self.seconds(whole=True) if self.task == "render" else 0.0
         if self.finished:
             job["status"] = "done" if self.task == "render" else "waiting"
@@ -894,6 +980,16 @@ class Handler(BaseHTTPRequestHandler):
         elif action == "settings":
             queue.settings["stuck_minutes"] = max(0, min(1440, int(data["stuck_minutes"])))
             queue.changed = True
+        elif action == "mp4":
+            job = queue.find(data["id"])
+            if job is None:
+                raise ValueError("That job is no longer in the queue")
+            queue.set_mp4(job, data["on"])
+        elif action == "play":
+            job = queue.find(data["id"])
+            if job is None or not os.path.isfile(job["mp4_file"]):
+                raise ValueError("The MP4 is not there any more")
+            open_file(job["mp4_file"])
         elif action == "quit":
             queue.quit.set()
         elif action in ("cancel", "remove", "retry", "update", "edit", "move", "open"):

@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "seiji_tools"
-version = "1.17.0"
+version = "1.22.0"
 name = "Seiji Tools"
 tagline = "Import, isolate, cursor, mesh, render, camera and graph tools"
 maintainer = "Seiji"

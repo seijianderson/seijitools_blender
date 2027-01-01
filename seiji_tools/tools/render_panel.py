@@ -24,7 +24,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 
 from .. import common
-from . import render_queue
+from . import camera_range, render_queue
 
 TOOL = "render_panel"
 OP_RENDER = "seiji.render"
@@ -208,7 +208,8 @@ class SEIJI_OT_render(bpy.types.Operator):
             _borrowed.update(scene=scene.name, original=original, ours=scene.render.filepath)
         try:
             if self.animation:
-                result = bpy.ops.render.render('INVOKE_DEFAULT', animation=True)
+                start, end = camera_range.render_range(scene)
+                result = bpy.ops.render.render('INVOKE_DEFAULT', animation=True, frame_start=start, frame_end=end)
             else:
                 result = bpy.ops.render.render('INVOKE_DEFAULT', write_still=True)
         except RuntimeError as ex:
@@ -424,8 +425,7 @@ def _draw_look(body, scene):
 
 def _draw_animation(body, scene):
     col = body.column(align=True)
-    col.prop(scene, "frame_start", text="Start")
-    col.prop(scene, "frame_end", text="End")
+    camera_range.draw_range_fields(col, scene)
     col.prop(scene, "frame_step", text="Step")
     body.prop(scene.render, "fps", text="Frame Rate")
 
@@ -462,7 +462,8 @@ class VIEW3D_PT_seiji_render(bpy.types.Panel):
         row = col.row(align=True)
         row.operator("render.view_show", text="Last Render", icon='IMAGE_DATA')
         row.operator(OP_FOLDER, text="Open Folder", icon='FILE_FOLDER')
-        render_queue.draw(layout.column(align=True))
+        render_queue.draw(layout.column(align=True), context.scene)
+        camera_range.draw_render_range(layout, context.scene)
 
         notes = layout.column(align=True)
         if scene.camera is None:

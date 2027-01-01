@@ -1,6 +1,6 @@
 # Seiji Tools for Blender
 
-Fifteen small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering with a queue, cameras with composition guides and lens distortion, and animation.
+Sixteen small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering with a queue, cameras with composition guides and lens distortion, and animation.
 
 Each tool can be switched off on its own, and every shortcut can be changed, in **Edit > Preferences > Add-ons > Seiji Tools**.
 
@@ -12,7 +12,8 @@ Each tool can be switched off on its own, and every shortcut can be changed, in 
 | [Isolate Levels](#isolate-levels) | `Shift+I` | Isolate the selection in nested levels; with nothing selected, step back out |
 | | `Shift+Alt+I` | Leave every isolation level at once |
 | [Outliner Focus](#outliner-focus) | `Shift+F` (mouse over the Outliner) | Show only selected objects; the Outliner also follows the active object |
-| [Cursor Scale](#cursor-scale) | `Ctrl+Alt+S` | Scale the selection from the 3D cursor |
+| [Cursor Scale](#cursor-scale) | `Shift+Alt+S` | Scale the selection from the 3D cursor |
+| [Cursor Move](#cursor-move) | `Shift+Alt+G` | Move the selection from the 3D cursor, along its own axes |
 | [Cursor Rotate](#cursor-rotate) | `Shift+Alt+R` | Rotate the selection around the 3D cursor, on the cursor's own axes |
 | [Cursor Aim](#cursor-aim) | `Shift+Right Click`, drag to aim | Place the 3D cursor on a surface and aim its Y axis |
 | [Slide to Vertex](#slide-to-vertex) | `Shift+Alt+V` (mesh Edit Mode) | Slide one selected vertex straight toward another |
@@ -25,9 +26,10 @@ Each tool can be switched off on its own, and every shortcut can be changed, in 
 | [Graph Track Select](#graph-track-select) | click a track in the Graph Editor | Also selects that track's keyframes |
 | [Material Window](#material-window) | button in the material's **Surface** panel | The material's nodes in their own Shader Editor window |
 
-Two shortcuts replace Blender defaults over the 3D viewport:
+Three shortcuts replace Blender defaults over the 3D viewport:
 
-- `Ctrl+Alt+S` is normally **Save Incremental**, which is still in the **File** menu.
+- `Shift+Alt+S` is **To Sphere** in mesh Edit Mode, which is still in **Mesh > Transform**.
+- `Shift+Alt+G` is **Remove Selected from Active Collection** in Object Mode, which is still in **Object > Collection**.
 - `Shift+Right Click` and drag normally slides the 3D cursor around.
 
 ## Install
@@ -64,6 +66,13 @@ When the active object changes, the Outliner opens the collections around it and
 ### Cursor Scale
 
 Scales from the 3D cursor in Object Mode and mesh Edit Mode without changing your pivot point setting. It is Blender's normal scale from there: `X`/`Y`/`Z` to constrain, type a number, `Esc` to cancel.
+
+### Cursor Move
+
+Moves from the 3D cursor in Object Mode and mesh Edit Mode, whatever your orientation and pivot point are set to.
+
+- `X`, `Y` and `Z` move along the cursor's own axes; press the same key again for the global axis. Aim the cursor at a surface with [Cursor Aim](#cursor-aim) and `Z` moves straight in or out of it.
+- When you snap, the point under the cursor is what lands on the target. Put the cursor on the corner you want to carry the object by.
 
 ### Cursor Rotate
 
@@ -102,6 +111,9 @@ Mirror modifier clipping is respected.
 - Each shot is a snapshot of your file, unsaved changes included, so you can keep working. Linked files are not part of it.
 - Change the order, frame range, resolution, samples, noise threshold or denoiser of a shot before it starts, or pick a Draft / Preview / Final preset.
 - **Pause** freezes the render, **Stop** frees the graphics card. An image sequence continues from its last finished frame, also after a crash. A video starts over.
+- **MP4 preview when done** makes an MP4 of the frames beside their folder when a shot finishes. It is a toggle on every animation, and finished shots have a **Make MP4** button.
+- **Queue Shots** adds every camera that is [starred as a shot](#camera-list), each with its own frame range.
+- Shots fold down to one line.
 - **Update and Render** takes a new snapshot from the .blend as it is saved now and keeps the shot's camera, frames and quality. **Render Again** repeats the old one.
 - **Add Files** queues other .blend files without opening them. Files that depend on Python drivers are better queued from inside Blender, where you have allowed them to run.
 
@@ -111,6 +123,8 @@ It is a small local program that runs on the Python that comes with Blender. Its
 
 Click a name to select the camera, double-click to rename it. The first button looks through the camera without changing which one renders; the second makes it the render camera. Cameras are sorted by name, and hidden ones are greyed out.
 
+- The **star** marks a camera as a shot, apart from cameras that were only made to try something. **Queue Shots** adds all starred ones to the [render queue](#render-queue).
+- **Store Range** keeps the timeline's frame range on the highlighted camera. The timeline is set to it whenever that camera becomes the render camera, and the Render panel and the queue always use it, unless **Manual Range** is on in the Render panel.
 - **Make Local** ties this viewport to the highlighted camera, whichever camera renders. Click again to follow the render camera.
 - **Camera from View** makes a new camera framed like the viewport, or copies the camera you are looking through.
 - **Lock Camera to View** makes navigating the viewport move the camera.
