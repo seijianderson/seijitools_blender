@@ -1,6 +1,6 @@
 # Seiji Tools for Blender
 
-Sixteen small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering with a queue, cameras with composition guides and lens distortion, and animation.
+Nineteen small workflow tools for Blender in one install: importing, isolating, finding things in the Outliner, working from the 3D cursor, sliding vertices, rendering with a queue, cameras with composition guides and lens distortion, animation, and marking up a model for review.
 
 Each tool can be switched off on its own, and every shortcut can be changed, in **Edit > Preferences > Add-ons > Seiji Tools**.
 
@@ -12,6 +12,7 @@ Each tool can be switched off on its own, and every shortcut can be changed, in 
 | [Isolate Levels](#isolate-levels) | `Shift+I` | Isolate the selection in nested levels; with nothing selected, step back out |
 | | `Shift+Alt+I` | Leave every isolation level at once |
 | [Outliner Focus](#outliner-focus) | `Shift+F` (mouse over the Outliner) | Show only selected objects; the Outliner also follows the active object |
+| [Outliner Type Solo](#outliner-type-solo) | funnel button in the Outliner header | Show only lights, only empties, or another kind of object |
 | [Cursor Scale](#cursor-scale) | `Shift+Alt+S` | Scale the selection from the 3D cursor |
 | [Cursor Move](#cursor-move) | `Shift+Alt+G` | Move the selection from the 3D cursor, along its own axes |
 | [Cursor Rotate](#cursor-rotate) | `Shift+Alt+R` | Rotate the selection around the 3D cursor, on the cursor's own axes |
@@ -26,6 +27,8 @@ Each tool can be switched off on its own, and every shortcut can be changed, in 
 | [Graph Infinity](#graph-infinity) | Graph Editor sidebar (`N`) > **Easing** | Hold, continue or loop curves before and after their keys |
 | [Graph Track Select](#graph-track-select) | click a track in the Graph Editor | Also selects that track's keyframes |
 | [Material Window](#material-window) | button in the material's **Surface** panel | The material's nodes in their own Shader Editor window |
+| [Review Markup](#review-markup) | `Shift+Alt+M`, or sidebar (`N`) > **Review** | Draw feedback on the model or over the view, add notes, submit it as a round |
+| [Review Send](#review-send) | sidebar (`N`) > **Review** > **Send to Claude** | Hand a submitted round straight to a Claude Code session kept per asset |
 
 Three shortcuts replace Blender defaults over the 3D viewport:
 
@@ -63,6 +66,16 @@ Select objects and press the shortcut to hide everything else. Select fewer and 
 ### Outliner Focus
 
 When the active object changes, the Outliner opens the collections around it and scrolls to it. **Selected Only**, in the Outliner header, filters the list to the selection and remembers the filter it replaced.
+
+### Outliner Type Solo
+
+The funnel button in the Outliner header opens a **Show Only** list: Meshes, Armatures, Lights, Empties, Cameras, Grease Pencil and Others.
+
+- Click a kind to show only that one. Click it again to get back what was shown before.
+- `Shift` and click adds a kind to what is shown, or takes it out.
+- The button is filled in while any kind is hidden.
+
+It sets the same checkboxes as the Outliner's own filter popover, so both stay in step.
 
 ### Cursor Scale
 
@@ -191,6 +204,32 @@ Clicking a track in the Graph Editor's list also selects its keyframes, so `Nump
 ### Material Window
 
 **Open in Shader Editor**, at the top of a material's Surface panel, opens its nodes in their own window. The window follows the active object and its selected material.
+
+### Review Markup
+
+Draw feedback straight onto the model, or flat over the view like on a screenshot, and hand it over as a review round. Start it with `Shift+Alt+M`; `Enter`, `Esc` or the shortcut again stops it.
+
+- `1` to `6` pick Freehand, Line, Polyline, Arrow, Box and Circle. `Shift` gives 45° lines and arrows, square boxes, true circles, and a straight piece inside a freehand stroke.
+- `Tab` switches between **Paint Over** and **Surface**. Surface strokes stick to the model and show from anywhere. Paint-over strokes belong to the view they were drawn in, and that view is stored so the panel can take you back to it.
+- `R`, `G`, `Y` and `B` set the meaning: Remove, Add, Change or Question.
+- Strokes drawn one after another are one markup with one number. `N` types its note, `Space` starts the next markup.
+- Click a markup's number to select it: the others are dimmed and new strokes join it. `H` hides the notes of the other markups.
+- `E` is an eraser for the strokes of the selected markup. `Ctrl+Z` takes the last stroke back.
+
+**Submit Round** closes the set of markups and writes it, with a screen capture per view, to a `review` folder beside the .blend. Every stroke records which objects are under it and, for closed shapes, inside it. **Clear Earlier Rounds** removes submitted rounds again.
+
+### Review Send
+
+Sends a submitted round to [Claude Code](https://docs.claude.com/en/docs/claude-code/overview), which works on the open file through Blender's MCP add-on, marks each markup done or not done, and replies in the panel.
+
+- **Send To** is a name such as the asset's. Every name is one long-running session that keeps what it learned about that asset, and any .blend can send to any name.
+- **Model** and **Effort** are chosen per round.
+- With **Send When Submitting** on, the Submit Round button also sends the round.
+- **Edit Brief** opens the standing notes the session is given with every round: the rules for acting on a round, and what to know about the asset.
+- **Open in Claude Desktop** opens the session as a chat in the Claude desktop app.
+- **Check Setup** says what is missing.
+
+It needs Claude Code installed and signed in, and Blender's MCP add-on running. The session may only use Blender's tools and read files, but inside Blender it acts without asking. Sessions, briefs and replies are kept in `~/.seiji_tools/review/`. So far it has only been tested on Windows.
 
 ## Building from source
 

@@ -34,6 +34,8 @@ TOOLS = (
      "Isolate the selected objects in the viewport, in nested levels"),
     ("outliner_focus", "Outliner Focus",
      "Outliner follows the active object, plus a Selected Only toggle in its header"),
+    ("outliner_type_solo", "Outliner Type Solo",
+     "Outliner header: click an icon to show just lights, empties or another kind of object"),
     ("cursor_scale", "Cursor Scale",
      "Shift+Alt+S scales the selection from the 3D cursor"),
     ("cursor_rotate", "Cursor Rotate",
@@ -60,6 +62,10 @@ TOOLS = (
      "Graph Editor sidebar (N) > Easing: hold, continue or loop curves before and after their keys"),
     ("graph_track_select", "Graph Track Select",
      "Clicking a track in the Graph Editor's list also selects its keyframes"),
+    ("review", "Review Markup",
+     "Shift+Alt+M, or sidebar (N) > Review: draw feedback on the model or over the view, add notes, submit it as a round"),
+    ("review_send", "Review Send",
+     "Sidebar (N) > Review > Send to Claude: hand a submitted round straight to a Claude Code session kept per asset"),
 )
 
 _modules = {}    # tool id -> imported module
