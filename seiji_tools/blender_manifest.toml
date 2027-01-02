@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "seiji_tools"
-version = "1.36.0"
+version = "1.37.0"
 name = "Seiji Tools"
 tagline = "Import, isolate, cursor, render, camera, graph and review tools"
 maintainer = "Seiji"
@@ -9,3 +9,6 @@ type = "add-on"
 tags = ["3D View", "Import-Export", "Render"]
 blender_version_min = "5.3.0"
 license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+network = "Check GitHub for a newer version and download it"

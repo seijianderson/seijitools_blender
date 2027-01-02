@@ -24,7 +24,7 @@ import traceback
 import bpy
 from bpy.props import BoolProperty
 
-from . import common
+from . import common, updater
 
 # (module name in tools/, label, description)
 TOOLS = (
@@ -120,6 +120,7 @@ def _draw_prefs(self, context):
     import rna_keymap_ui
 
     layout = self.layout
+    updater.draw(layout)
     kc = context.window_manager.keyconfigs.user
     for tool_id, _label, desc in TOOLS:
         box = layout.box()
@@ -165,6 +166,7 @@ def _build_prefs():
 
 def register():
     global _prefs_cls
+    updater.register()
     for tool_id, _label, _desc in TOOLS:
         try:
             _modules[tool_id] = importlib.import_module(f".tools.{tool_id}", __package__)
@@ -190,3 +192,4 @@ def unregister():
         _prefs_cls = None
     _modules.clear()
     _errors.clear()
+    updater.unregister()
