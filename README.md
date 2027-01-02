@@ -46,6 +46,12 @@ Requires **Blender 5.3 or newer**.
 2. In Blender, open **Edit > Preferences > Get Extensions**, open the drop-down at the top right and choose **Install from Disk...**
 3. Pick the zip and make sure **Seiji Tools** is enabled.
 
+### Updating
+
+From 1.37.0 on, open **Edit > Preferences > Add-ons > Seiji Tools** and press **Check for Updates**. If there is a newer release, **Install** downloads it and installs it over the current one. Shortcuts and settings are kept, and nothing is looked up until you press the button. Blender has to be allowed online: **Preferences > System > Allow Online Access**.
+
+Older versions have no button: install the newest zip once as above.
+
 ## The tools
 
 ### Universal Import
@@ -241,6 +247,8 @@ blender --command extension build --source-dir seiji_tools --output-dir dist
 ```
 
 `dist/` is git-ignored. Attach the zip to a GitHub Release rather than committing it.
+
+**Check for Updates** reads the latest release of this repository, so a release needs the tag `v<version>` and the built zip attached. The code is in [`seiji_tools/updater.py`](seiji_tools/updater.py).
 
 ## History
 
