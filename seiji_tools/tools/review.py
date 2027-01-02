@@ -487,7 +487,11 @@ def show_view(uid, scene=None):
 
 
 def hide_markups(hide=True):
-    """Hide every markup without changing the Show setting, for clean captures."""
+    """Hide the markups of submitted rounds, for a clean look at the model.
+
+    The Show setting is not changed, and the round that is being drawn stays
+    in view.
+    """
     _live["hide"] = bool(hide)
     _redraw_all()
 
@@ -545,10 +549,12 @@ def _draw_view():
     shader.uniform_float("lineWidth", st.width * context.preferences.system.ui_scale)
     gpu.state.blend_set('ALPHA')
 
-    if st.show and not _live["hide"]:
+    if st.show:
         flat = _flat(rv3d.view_matrix)
         selected = _selected(st)
         for view in st.views:
+            if _live["hide"] and view.submitted:
+                continue  # the round being drawn always stays in view
             on_view = None
             for stroke in view.strokes:
                 if not _visible(st, stroke):
@@ -614,13 +620,15 @@ def _draw_pixel():
                  and context.area.as_pointer() == _live["area"])
     badges = []
 
-    if st.show and not _live["hide"]:
+    if st.show:
         flat = _flat(rv3d.view_matrix)
         blf.size(font, size)
         by_uid = {s.uid: s for v in st.views for s in v.strokes}
         selected = st.active if st.active in by_uid else ""
         shown = set()
         for view in st.views:
+            if _live["hide"] and view.submitted:
+                continue  # the round being drawn always stays in view
             on_view = None
             for stroke in view.strokes:
                 if not _visible(st, stroke):

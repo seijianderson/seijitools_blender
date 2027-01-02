@@ -358,6 +358,7 @@ def _finish():
     save_targets(targets)
     with open(os.path.join(run["folder"], "reply.md"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write("# %s, round %d (%s)\n\n%s\n" % (run["name"], run["round"], entry["last"]["when"], text))
+    review._live["hide"] = False  # in case Claude left the markups hidden
     review._cache.clear()  # statuses changed from outside
     review._redraw_all()
 
